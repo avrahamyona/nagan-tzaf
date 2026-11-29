@@ -21,4 +21,9 @@
  // A cold song can need 5 to 8 s to start; do not abandon the first source at 4.5 s.
  const baseArm=armAttempt;
  armAttempt=function(a,ms){return baseArm(a,ms===4500||ms===undefined?8000:ms);};
+ // v226: a cold song can take several seconds; say so instead of looking frozen.
+ let coldTimer;
+ function coldNote(show){let el=document.getElementById('coldSongNote');if(!el){el=document.createElement('div');el.id='coldSongNote';el.setAttribute('role','status');el.style.cssText='position:fixed;bottom:150px;left:50%;transform:translateX(-50%);z-index:149;background:#333;color:white;padding:9px 16px;border-radius:18px;font-size:13px;white-space:nowrap;pointer-events:none';el.textContent='טוען שיר חדש...';document.body.appendChild(el);}el.hidden=!show;}
+ audioEl.addEventListener('loadstart',()=>{clearTimeout(coldTimer);coldTimer=setTimeout(()=>{if(!userPaused&&audioEl.readyState<3&&(audioEl.currentTime||0)<.2)coldNote(true);},2500);});
+ for(const ev of ['playing','canplay','pause','error','emptied'])audioEl.addEventListener(ev,()=>{clearTimeout(coldTimer);coldNote(false);});
 })();

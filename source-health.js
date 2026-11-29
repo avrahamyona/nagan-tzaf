@@ -111,7 +111,7 @@ loadTrack=function(track,options={}){
  a.discovery=discoverDirect(track.id);
  const primary=fastDirectUrl(track.id);
  if(primary){startHealthySource(a,primary);armAttempt(a,4500);a.discovery.then(async u=>{
-  if(!u)return;const left=4500-(performance.now()-a.startedAt);if(left>0)await new Promise(r=>setTimeout(r,left));
+  if(!u)return;const left=9000-(performance.now()-a.startedAt);if(left>0)await new Promise(r=>setTimeout(r,left));
   if(!currentAttempt(a)||a.skipping||userPaused||a.recovering||audioEl.readyState>=3||audioEl.currentTime>0)return;
   a.sourcesTried=true;a.discovery=null;startHealthySource(a,u);
  });}else recoverHealthyPlayback(a);
@@ -121,7 +121,7 @@ audioEl.addEventListener('waiting',()=>{const a=activeDirectAttempt;if(a&&curren
 // Prefetch URLs only: two upcoming songs and the first two visible search rows.
 function prefetchFastDirect(id){if(id&&id!==current()?.id&&!cachedDirect(id))discoverDirect(id);}
 prewarmDirectTrack=prefetchFastDirect;
-prewarmUpcomingDirect=function(){if(videoMode||userPaused||!current())return;for(const t of [...(state.priorityQueue||[]),...state.queue.slice(state.qi+1)].slice(0,2))prefetchFastDirect(t.id);};
+prewarmUpcomingDirect=function(){if(videoMode||userPaused||!current())return;for(const t of [...(state.priorityQueue||[]),...state.queue.slice(state.qi+1)].slice(0,3))prefetchFastDirect(t.id);};
 let searchPrefetchTimer;new MutationObserver(()=>{clearTimeout(searchPrefetchTimer);searchPrefetchTimer=setTimeout(()=>{if(document.hidden)return;for(const row of [...$('resBody').querySelectorAll('.row[data-vid]')].slice(0,2))prefetchFastDirect(row.dataset.vid);},150);}).observe($('resBody'),{childList:true,subtree:true});
 // Queue candidates are never gated by transport tests. Prepare just the next two.
 const relatedBeforeHealth=buildRelatedAutoplay;

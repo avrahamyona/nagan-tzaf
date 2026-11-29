@@ -19,10 +19,10 @@ async function prewarmDirectTrack(id){
 }
 function prewarmUpcomingDirect(){
  if(videoMode||userPaused||!current())return;
- const upcoming=state.queue.slice(state.qi+1,state.qi+3);
+ const upcoming=state.queue.slice(state.qi+1,state.qi+4);
  if(state.repeat==='one')upcoming.unshift(current());
  else if(state.repeat==='all'&&upcoming.length<2)upcoming.push(...state.queue.slice(0,2-upcoming.length));
- for(const track of upcoming.slice(0,2))if(track?.id)prewarmDirectTrack(track.id);
+ for(const track of upcoming.slice(0,3))if(track?.id)prewarmDirectTrack(track.id);
 }
 const prepareBeforeSpeed=prepareQueueAudio;
 prepareQueueAudio=function(){prepareBeforeSpeed();prewarmUpcomingDirect();};

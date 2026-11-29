@@ -3896,7 +3896,11 @@ if ('serviceWorker' in navigator) {
   let swReloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (swReloaded || !hadController) return; swReloaded = true;
-    location.reload();
+    // v226: never reload the page under a playing song; wait for pause or for the app to be hidden.
+    const doReload = () => location.reload();
+    if (typeof audioEl !== 'undefined' && !audioEl.paused) {
+      audioEl.addEventListener('pause', () => setTimeout(doReload, 1500), { once: true });
+    } else doReload();
   });
 }
 
