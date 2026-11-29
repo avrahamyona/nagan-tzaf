@@ -18,4 +18,7 @@
   }
   return baseDiscover(id,excluded);
  };
+ // A cold song can need 5 to 8 s to start; do not abandon the first source at 4.5 s.
+ const baseArm=armAttempt;
+ armAttempt=function(a,ms){return baseArm(a,ms===4500||ms===undefined?8000:ms);};
 })();
