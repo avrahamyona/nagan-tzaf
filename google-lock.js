@@ -33,7 +33,7 @@ async function login(){for(const x of lockedElements)x.el.inert=true;gate.style.
 async function restore(){if(!token)return login();
 let cached=null;try{cached=JSON.parse(localStorage.getItem(PROFILE_KEY)||'null');}catch{}
 if(cached&&typeof cached.email==='string'&&!profile){
-// v226: sign-in start retries up to 3 times.
+// v227: admin center. v226: sign-in start retries up to 3 times.
 // v225: a saved sign-in opens the app at once; the server check runs in the background.
 showAccount(cached);
 api('/g/session').then(d=>{if(d?.profile?.email){if(d.profile.email!==cached.email)showAccount(d.profile);else{profile=d.profile;try{localStorage.setItem(PROFILE_KEY,JSON.stringify(d.profile));}catch{}}}}).catch(e=>{if(e.status===401||e.status===403){token='';try{localStorage.removeItem(SESSION_KEY);localStorage.removeItem(PROFILE_KEY);}catch{}login();}});
@@ -114,4 +114,61 @@ function addRow(){
 document.addEventListener('avi-account-ready',()=>setTimeout(addRow,0));
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#aviProfileButton'))setTimeout(addRow,60);},true);
 setTimeout(addRow,1500);
+})();
+
+
+// Admin center (v227): owner-only. All users' reports with reporter, text, screenshot and the 30-second player log.
+(function(){
+'use strict';
+if(window.aviAdminCenter)return;window.aviAdminCenter=true;
+const css=document.createElement('style');
+css.textContent='#aviAdminCenter{position:fixed;inset:0;z-index:2147482100;background:#f6f6f8;color:#171717;direction:rtl;font:16px/1.5 Arial,sans-serif;display:flex;flex-direction:column}#aviAdminCenter[hidden]{display:none}#aviAdminCenter header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:#fff;border-bottom:1px solid #e3e3e8}#aviAdminCenter h2{margin:0;font-size:20px}#aviAdminClose{border:0;background:#eee;border-radius:50%;width:38px;height:38px;font-size:18px;cursor:pointer}#aviAdminScroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px}.aviAdminTools{display:flex;gap:8px;margin-bottom:14px}.aviAdminTools button{border:0;border-radius:10px;padding:10px 14px;background:#171717;color:#fff;font:inherit;cursor:pointer}.aviAdminCard{background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;box-shadow:0 1px 4px #0001;word-break:break-word;font-size:14px}.aviAdminCard small{display:block;color:#666;margin-top:4px}.aviAdminCard pre{white-space:pre-wrap;direction:ltr;text-align:left;background:#f2f2f5;border-radius:8px;padding:8px;font-size:12px;max-height:260px;overflow:auto}.aviAdminCard img{max-width:100%;border-radius:8px;margin-top:8px}.aviAdminCard button{border:0;border-radius:8px;padding:7px 11px;margin:8px 0 0 8px;background:#eee;font:inherit;cursor:pointer}.aviAdminDone{opacity:.6}';
+document.head.append(css);
+const el=document.createElement('div');el.id='aviAdminCenter';el.hidden=true;el.setAttribute('role','dialog');el.setAttribute('aria-label','מרכז ניהול');
+const head=document.createElement('header'),title=document.createElement('h2'),close=document.createElement('button');
+title.textContent='מרכז ניהול';close.id='aviAdminClose';close.type='button';close.textContent='✕';close.setAttribute('aria-label','סגירה');head.append(title,close);
+const scroll=document.createElement('div');scroll.id='aviAdminScroll';el.append(head,scroll);document.body.append(el);
+close.onclick=()=>{el.hidden=true;};
+const fmt=t=>{try{return new Date(t).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});}catch{return '';}};
+const mk=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
+function logText(q){
+ if(!q)return 'אין יומן נגן בדיווח הזה (גרסה ישנה).';
+ const lines=['תור: מיקום '+q.index+' מתוך '+q.length];
+ for(const i of q.items||[])lines.push((i.pos===q.index?'> ':'  ')+i.pos+'. '+i.title+(i.artist?' - '+i.artist:''));
+ lines.push('','30 השניות האחרונות:');
+ for(const e of q.events||[])lines.push('-'+(e.ago_ms/1000).toFixed(1)+'s  '+e.ev+(e.title?'  ['+e.title+']':'')+(e.info?'  '+e.info:''));
+ return lines.join('\n');
+}
+function card(r){
+ const c=mk('div','', 'aviAdminCard'+(r.status==='handled'?' aviAdminDone':''));
+ c.append(mk('div',r.text));
+ c.append(mk('small',(r.reporter_name||'')+' '+(r.reporter_email||'')+' · '+fmt(r.created_at)+' · '+(r.status==='handled'?'טופל':'פתוח')));
+ const d=r.diagnostics||{};
+ c.append(mk('small','גרסה '+(d.version||'')+' · '+(d.device||'')+' · מסך '+(d.screen||'')+' · נגן: '+((d.player&&d.player.engine)||'')+(d.player&&d.player.connecting?' (מתחבר)':'')+' readyState '+((d.player&&d.player.readyState)||0)));
+ const box=mk('div');c.append(box);
+ const b1=mk('button',r.has_screenshot?'צילום מסך':'אין צילום');b1.disabled=!r.has_screenshot;
+ b1.onclick=async()=>{b1.disabled=true;try{const x=await window.aviAccount.api('/g/admin/reports/'+r.id);if(x.report&&x.report.screenshot){const im=document.createElement('img');im.src=x.report.screenshot;im.alt='צילום מסך';box.append(im);}}catch{box.append(mk('small','לא ניתן לטעון את הצילום.'));}};
+ const b2=mk('button','יומן נגן 30 שניות');
+ b2.onclick=()=>{b2.disabled=true;box.append(mk('pre',logText(d.queue_log)));};
+ c.append(b1,b2);
+ if(r.status!=='handled'){const b3=mk('button','סמן כטופל');b3.onclick=async()=>{b3.disabled=true;try{await window.aviAccount.api('/g/admin/reports/'+r.id+'/handled',{method:'POST',body:'{}'});c.classList.add('aviAdminDone');b3.remove();}catch{b3.disabled=false;}};c.append(b3);}
+ return c;
+}
+async function load(){
+ scroll.textContent='טוען...';
+ try{const data=await window.aviAccount.api('/g/admin/reports');const rows=(data&&data.reports)||[];const tools=mk('div','','aviAdminTools');const rf=mk('button','רענן');rf.onclick=load;tools.append(rf);
+  scroll.replaceChildren(tools,mk('h3','מרכז התיקונים: כל המשתמשים ('+rows.length+')'));
+  if(!rows.length)scroll.append(mk('small','אין דיווחים ב-30 הימים האחרונים.'));
+  for(const r of rows)scroll.append(card(r));}
+ catch{scroll.textContent='לא ניתן לטעון את מרכז הניהול כרגע.';}
+}
+function addRow(){
+ const links=document.getElementById('aviProfileLinks');const p=window.aviAccount&&window.aviAccount.profile;
+ if(!links||!p||!p.admin||document.getElementById('aviAdminRow'))return;
+ const b=mk('button','מרכז ניהול');b.id='aviAdminRow';b.type='button';b.className='profile-row';b.onclick=()=>{el.hidden=false;load();};
+ const first=document.getElementById('aviRepairRow');if(first&&first.parentNode===links)links.insertBefore(b,first);else links.append(b);
+}
+document.addEventListener('avi-account-ready',()=>setTimeout(addRow,100));
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#aviProfileButton'))setTimeout(addRow,120);},true);
+setTimeout(addRow,1700);
 })();
