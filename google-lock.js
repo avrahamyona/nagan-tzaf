@@ -72,9 +72,9 @@ if(window.aviRepairCenter)return;window.aviRepairCenter=true;
 const css=document.createElement('style');
 css.textContent='#aviRepairCenter{position:fixed;inset:0;z-index:2147482000;background:#f6f6f8;color:#171717;direction:rtl;font:16px/1.5 Arial,sans-serif;display:flex;flex-direction:column}#aviRepairCenter[hidden]{display:none}#aviRepairCenter header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:#fff;border-bottom:1px solid #e3e3e8}#aviRepairCenter h2{margin:0;font-size:20px}#aviRepairClose{border:0;background:#eee;border-radius:50%;width:38px;height:38px;font-size:18px;cursor:pointer}#aviRepairScroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px}#aviRepairCols{display:flex;gap:12px;align-items:flex-start}.aviRepairCol{flex:1;min-width:0}.aviRepairCol h3{margin:0 0 10px;font-size:15px}.aviRepairCard{background:#fff;border-radius:14px;padding:11px 12px;margin-bottom:10px;box-shadow:0 1px 4px #0001;word-break:break-word;font-size:14px}.aviRepairCard small{display:block;color:#666;margin-top:6px}.aviRepairEta{color:#b45309;font-weight:700}.aviRepairDone{color:#15803d;font-weight:700}.aviRepairEmpty{color:#888;padding:6px 2px;font-size:14px}#aviRepairSummary{margin:18px 0 28px;padding:14px;border-radius:14px;background:#171717;color:#fff;text-align:center;font-weight:700}';
 document.head.append(css);
-const el=document.createElement('div');el.id='aviRepairCenter';el.hidden=true;el.setAttribute('role','dialog');el.setAttribute('aria-label','מרכז התיקונים');
+const el=document.createElement('div');el.id='aviRepairCenter';el.hidden=true;el.setAttribute('role','dialog');el.setAttribute('aria-label','הדיווחים שלי');
 const head=document.createElement('header'),title=document.createElement('h2'),close=document.createElement('button');
-title.textContent='מרכז התיקונים';close.id='aviRepairClose';close.type='button';close.textContent='✕';close.setAttribute('aria-label','סגירה');head.append(title,close);
+title.textContent='הדיווחים שלי';close.id='aviRepairClose';close.type='button';close.textContent='✕';close.setAttribute('aria-label','סגירה');head.append(title,close);
 const scroll=document.createElement('div');scroll.id='aviRepairScroll';el.append(head,scroll);document.body.append(el);
 close.onclick=()=>{el.hidden=true;};
 const fmt=t=>{try{return new Date(t).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});}catch{return '';}};
@@ -83,9 +83,14 @@ function card(r,done){
  const t=document.createElement('div');t.textContent=r.text;c.append(t);
  const s=document.createElement('small');s.textContent='דווח: '+fmt(r.created_at);c.append(s);
  const x=document.createElement('small');
- if(done){x.className='aviRepairDone';x.textContent='טופל'+(r.handled_at?' · '+fmt(r.handled_at):'');}
+ if(done){x.className='aviRepairDone';x.textContent='טופל ✓'+(r.handled_at?' · '+fmt(r.handled_at):'');}
  else{x.className='aviRepairEta';x.textContent=r.eta?'עוד '+r.eta+' עד שיהיה מוכן':'ההערכה תתעדכן בקרוב';}
- c.append(x);return c;
+ c.append(x);
+ if(done&&r.handled_note){const n=document.createElement('div');n.className='aviRepairNote';n.textContent='מה תוקן: '+r.handled_note;c.append(n);}
+ if(r.has_screenshot){const box=document.createElement('div'),b=document.createElement('button');b.type='button';b.className='aviRepairShot';b.textContent='צילום מסך';
+  b.onclick=async()=>{b.disabled=true;try{const x=await window.aviAccount.api('/g/reports/'+r.id);if(x.report&&x.report.screenshot){const im=document.createElement('img');im.src=x.report.screenshot;im.alt='צילום מסך';im.style.cssText='max-width:100%;border-radius:8px;margin-top:8px';box.append(im);b.remove();}}catch{b.disabled=false;}};
+  box.append(b);c.append(box);}
+ return c;
 }
 function column(name,rows,done){
  const col=document.createElement('div');col.className='aviRepairCol';
@@ -106,9 +111,11 @@ async function openCenter(){
  el.hidden=false;scroll.textContent='טוען...';
  try{render(await window.aviAccount.api('/g/reports?after=0'));}catch{scroll.textContent='לא ניתן לטעון את מרכז התיקונים כרגע. נסה שוב.';}
 }
+async function badge(b){try{const d=await window.aviAccount.api('/g/reports?after=0');const n=((d&&d.reports)||[]).filter(r=>r.status==='handled').length;if(n){const m=document.createElement('span');m.className='aviRepairBadge';m.textContent=n+' טופלו';m.style.cssText='background:#1db954;color:#000;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:bold;margin-inline-start:8px';b.append(m);}}catch{}}
+window.aviOpenMyReports=()=>openCenter();
 function addRow(){
  const links=document.getElementById('aviProfileLinks');if(!links||document.getElementById('aviRepairRow'))return;
- const b=document.createElement('button');b.id='aviRepairRow';b.type='button';b.className='profile-row';b.textContent='מרכז התיקונים';b.onclick=openCenter;
+ const b=document.createElement('button');b.id='aviRepairRow';b.type='button';b.className='profile-row';b.textContent='הדיווחים שלי';b.onclick=openCenter;badge(b);
  const logout=document.getElementById('aviAccountLogout');if(logout&&logout.parentNode===links)links.insertBefore(b,logout);else links.append(b);
 }
 document.addEventListener('avi-account-ready',()=>setTimeout(addRow,0));
@@ -151,7 +158,7 @@ function card(r){
  const b2=mk('button','יומן נגן 30 שניות');
  b2.onclick=()=>{b2.disabled=true;box.append(mk('pre',logText(d.queue_log)));};
  c.append(b1,b2);
- if(r.status!=='handled'){const b3=mk('button','סמן כטופל');b3.onclick=async()=>{b3.disabled=true;try{await window.aviAccount.api('/g/admin/reports/'+r.id+'/handled',{method:'POST',body:'{}'});c.classList.add('aviAdminDone');b3.remove();}catch{b3.disabled=false;}};c.append(b3);}
+ if(r.status!=='handled'){const b3=mk('button','סמן כטופל');b3.onclick=async()=>{const note=window.prompt('מה תוקן? שורה קצרה שהמשתמש יראה (אפשר להשאיר ריק)','');if(note===null)return;b3.disabled=true;try{await window.aviAccount.api('/g/admin/reports/'+r.id+'/handled',{method:'POST',body:JSON.stringify({note:note.slice(0,140)})});c.classList.add('aviAdminDone');b3.remove();}catch{b3.disabled=false;}};c.append(b3);}
  return c;
 }
 async function load(){
@@ -171,4 +178,43 @@ function addRow(){
 document.addEventListener('avi-account-ready',()=>setTimeout(addRow,100));
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#aviProfileButton'))setTimeout(addRow,120);},true);
 setTimeout(addRow,1700);
+})();
+
+
+// Handled popup (v228): once per handled report, the reporting user sees "הבקשה שלך טופלה" on the next app open.
+(function(){
+'use strict';
+if(window.aviHandledPopup)return;window.aviHandledPopup=true;
+let running=false;
+const mk=(tag,txt,css)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(css)n.style.cssText=css;return n;};
+function show(r){
+ return new Promise(resolve=>{
+  const wrap=mk('div','','position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;direction:rtl;font:16px/1.5 Arial,sans-serif');
+  wrap.id='aviHandledPopup';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-label','הבקשה שלך טופלה');
+  const box=mk('div','','background:#2a2a2a;color:#fff;border-radius:18px;padding:20px;margin:0 24px;max-width:340px;width:100%;text-align:center');
+  box.append(mk('b','✅ הבקשה שלך טופלה','display:block;font-size:20px;margin-bottom:10px'));
+  box.append(mk('div','"'+r.text+'"','background:#1a1a1a;border-radius:10px;padding:10px;font-size:14px;color:#ccc;margin:10px 0'));
+  if(r.handled_note)box.append(mk('div','מה תוקן: '+r.handled_note,'font-size:14px;color:#9be7b0;margin-bottom:10px'));
+  const open=mk('button','פתח את הדיווח','display:block;width:100%;border:0;border-radius:22px;padding:11px;margin:8px 0;font-size:15px;background:#1db954;color:#000;font-weight:bold');
+  const closeB=mk('button','סגור','display:block;width:100%;border:0;border-radius:22px;padding:11px;margin:8px 0;font-size:15px;background:#444;color:#fff');
+  open.type=closeB.type='button';
+  const done=go=>{wrap.remove();if(go&&window.aviOpenMyReports)window.aviOpenMyReports();resolve();};
+  open.onclick=()=>done(true);closeB.onclick=()=>done(false);
+  box.append(open,closeB);wrap.append(box);document.body.append(wrap);
+ });
+}
+async function check(){
+ if(running||!window.aviAccount||!window.aviAccount.profile)return;running=true;
+ try{
+  const d=await window.aviAccount.api('/g/reports/handled-unseen');
+  for(const r of (d&&d.reports)||[]){
+   // Mark first so a reload can never show the same report twice.
+   try{await window.aviAccount.api('/g/reports/'+r.id+'/shown',{method:'POST',body:'{}'});}catch{continue;}
+   await show(r);
+  }
+ }catch{}
+ running=false;
+}
+document.addEventListener('avi-account-ready',()=>setTimeout(check,800));
+setTimeout(check,2500);
 })();
