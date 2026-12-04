@@ -1,3 +1,4 @@
+// v229: waits 9 s (was 3.5 s) before replacing a silent request, because a cold song can need 6 to 7 s and replacing it cancelled the very request that was about to answer.
 // v228: a song the user picked keeps trying until it plays.
 // Why songs hung on "connecting": the audio servers sometimes answer 502 or send
 // a 206 with headers but an EMPTY body. The audio element then sits at readyState 0
@@ -26,7 +27,7 @@
   const a=typeof activeDirectAttempt!=='undefined'?activeDirectAttempt:null;
   if(a&&track&&a.track.id===track.id&&!track.pod&&!videoMode){
    a.persistStart=Date.now();
-   a.noDataTimer=setTimeout(()=>{if(currentAttempt(a)&&!a.played&&!userPaused&&audioEl.readyState===0&&!a.recovering&&!a.persisting)recoverHealthyPlayback(a);},3500);
+   a.noDataTimer=setTimeout(()=>{if(currentAttempt(a)&&!a.played&&!userPaused&&audioEl.readyState===0&&!a.recovering&&!a.persisting)recoverHealthyPlayback(a);},9000);
   }
   return r;
  };
@@ -51,7 +52,7 @@
     a.workerTries={};a.sourceAttempts=0;a.recovering=false;a.versions=null;a.versionWork=null;a.discovery=null;a.urls=new Set;
     const media=a.mediaId||a.track.id,tag=Date.now()+'-'+round;
     try{
-     const url=await Promise.any(HOSTS.map(h=>directByteProbe(h+'/audio/'+encodeURIComponent(media)+'?retry='+tag,6000)));
+     const url=await Promise.any(HOSTS.map(h=>directByteProbe(h+'/audio/'+encodeURIComponent(media)+'?retry='+tag,9500)));
      if(currentAttempt(a)&&!userPaused&&!a.played)startHealthySource(a,url,media);
     }catch{
      // Both servers failed this round: try another recording of the same song and the old discovery.

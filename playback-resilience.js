@@ -12,7 +12,7 @@
   const urls=WORKERS.map(b=>b+'/audio/'+encodeURIComponent(id)).filter(u=>!excluded.has(u));
   if(urls.length){
    try{
-    const url=await Promise.any(urls.map(u=>directByteProbe(u,4500)));
+    const url=await Promise.any(urls.map(u=>directByteProbe(u,9000)));
     rememberDirect(id,url);return url;
    }catch{}
   }
