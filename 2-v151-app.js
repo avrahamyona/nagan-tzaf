@@ -1878,13 +1878,13 @@ $('pDown').addEventListener('click', () => collapsePlayer());
     if (!dragging || e.pointerId !== pid) return;
     dy = Math.max(0, e.clientY - startY);
     const dt = e.timeStamp - lastT;
-    if (dt > 0) { vel = 0.75 * vel + 0.25 * ((e.clientY - lastY) / dt); lastT = e.timeStamp; lastY = e.clientY; }
+    if (dt > 0) { vel = 0.5 * vel + 0.5 * ((e.clientY - lastY) / dt); lastT = e.timeStamp; lastY = e.clientY; }
     p.style.transform = 'translateY(' + dy + 'px)';
   });
   const end = e => {
     if (!dragging || (e && e.pointerId !== pid)) return;
     dragging = false;
-    const shouldClose = dy > 120 || vel > 0.6;
+    const shouldClose = dy > 120 || (vel > 0.5 && dy > 40);
     startY = null; dy = 0; pid = null;
     if (shouldClose) { collapsePlayer(); return; }
     p.style.transition = 'transform .28s cubic-bezier(.32,.72,0,1)';
