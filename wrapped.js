@@ -7,7 +7,10 @@ const SYNC_KEY='avi_wrapped_sync_v1';
 const OWNER_KEY='avi_wrapped_owner_v1';
 // The server flag (profile.admin) is the truth. The saved login shows the app before the server answers and has no flag,
 // so a past server confirmation for the same email is remembered. Data routes stay owner-only on the server.
+const DIAG={probe:'-',err:'-',status:'-'};
+let probed=false;
 const isOwner=()=>{
+ if(probed)return true;
  const p=window.aviAccount&&window.aviAccount.profile;if(!p)return false;
  try{
   if(p.admin===true){localStorage.setItem(OWNER_KEY,String(p.email||'').toLowerCase());return true;}
@@ -15,6 +18,13 @@ const isOwner=()=>{
   return !!p.email&&localStorage.getItem(OWNER_KEY)===String(p.email).toLowerCase();
  }catch{return p.admin===true;}
 };
+async function probe(){
+ try{const a=window.aviAccount;if(!a||!a.api){DIAG.probe='no-account';return;}
+  const d=await a.api('/g/session');DIAG.status='ok';
+  if(d&&d.profile&&d.profile.admin===true){probed=true;DIAG.probe='admin';try{localStorage.setItem(OWNER_KEY,String(d.profile.email||'').toLowerCase());}catch{}sweep();}
+  else DIAG.probe='not-admin('+(d&&d.profile?String(d.profile.admin):'noprofile')+')';
+ }catch(e){DIAG.status='err '+(e&&e.status||'')+' '+(e&&e.message||e);}
+}
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const fmt=n=>Math.round(n).toLocaleString('he-IL');
 const fmtMin=m=>m>=10?fmt(m):(Math.round(m*10)/10).toLocaleString('he-IL');
@@ -320,11 +330,34 @@ function addProfileRow(){
  const b=el('button','profile-row','Avi Wrapped · הסיכום שלך');b.id='aviWrappedRow';b.type='button';b.onclick=()=>{openStory();};
  links.append(b);
 }
+function addFloat(){
+ const ex=document.getElementById('aviWrappedFloat');
+ if(!isOwner()||!cardLive()){if(ex)ex.remove();return;}
+ if(ex)return;
+ const b=el('button','','✨ Avi Wrapped');b.id='aviWrappedFloat';b.type='button';
+ b.style.cssText='position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9000;padding:8px 16px;border:0;border-radius:999px;background:linear-gradient(90deg,#fc3c44,#7b2cff);color:#fff;font:700 14px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.45)';
+ b.onclick=()=>openStory();document.body.append(b);
+}
+function showDiag(){
+ const p=window.aviAccount&&window.aviAccount.profile;
+ let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
+ const box=document.getElementById('listenBody');
+ const t=['Wrapped v236','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
+ let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
+ d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
+ d.onclick=()=>d.remove();document.body.append(d);
+}
+window.addEventListener('error',e=>{DIAG.err=String(e.message||'').slice(0,120);});
+(function(){let tm=0;const chip=()=>document.getElementById('verChip');
+ document.addEventListener('touchstart',e=>{if(e.target.closest&&e.target.closest('#verChip,#engineBadge')){tm=setTimeout(showDiag,800);}},{passive:true,capture:true});
+ const c=()=>clearTimeout(tm);document.addEventListener('touchend',c,true);document.addEventListener('touchmove',c,true);
+ document.addEventListener('mousedown',e=>{if(e.target.closest&&e.target.closest('#verChip,#engineBadge'))tm=setTimeout(showDiag,800);},true);document.addEventListener('mouseup',c,true);
+})();
 let ticks=0;
-function sweep(){addEntry();addProfileRow();}
-setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();},1000);
+function sweep(){addEntry();addProfileRow();addFloat();}
+setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();if(!probed&&(ticks%10===3||ticks===2))probe();},1000);
 document.addEventListener('click',()=>setTimeout(sweep,150),true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
 setTimeout(sweep,300);
-window.aviWrapped={isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
+window.aviWrapped={diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
 })();
