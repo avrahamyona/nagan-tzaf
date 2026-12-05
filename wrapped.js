@@ -111,8 +111,8 @@ const dayLabel=(day,withYear)=>{const [y,m,d]=day.split('-').map(Number);return 
 const cover=id=>typeof sqThumb==='function'?sqThumb(id):'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
 
 // ---------- background music: our own synthesized track (no samples, nothing copyrighted) ----------
-const music=(()=>{
- let ctx=null,master=null,timer=null,step=0,nextT=0,muted=false;
+const makeMusic=(rec)=>{
+ let ctx=null,dest=null,master=null,timer=null,step=0,nextT=0,muted=false;
  const CH=[[110,164.81,220,261.63],[87.31,130.81,174.61,220],[130.81,196,261.63,329.63],[98,146.83,196,246.94]];
  const BEAT=60/84;
  function pad(freqs,t,len){
@@ -147,7 +147,7 @@ const music=(()=>{
   start(){
    try{
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    ctx=new AC();master=ctx.createGain();master.gain.setValueAtTime(0,ctx.currentTime);master.gain.linearRampToValueAtTime(muted?0:.8,ctx.currentTime+1.5);master.connect(ctx.destination);
+    ctx=new AC();master=ctx.createGain();master.gain.setValueAtTime(0,ctx.currentTime);master.gain.linearRampToValueAtTime(muted?0:.8,ctx.currentTime+1.5);if(rec){dest=ctx.createMediaStreamDestination();master.connect(dest);}else master.connect(ctx.destination);
     if(ctx.state==='suspended')ctx.resume();
     step=0;nextT=ctx.currentTime+.1;schedule();timer=setInterval(schedule,400);
    }catch{ctx=null;}
@@ -158,9 +158,11 @@ const music=(()=>{
    try{g.gain.cancelScheduledValues(c.currentTime);g.gain.setValueAtTime(g.gain.value,c.currentTime);g.gain.linearRampToValueAtTime(0,c.currentTime+ms/1000);}catch{}
    setTimeout(()=>{try{c.close();}catch{}},ms+200);
   },
-  get on(){return !!ctx;}
+  get on(){return !!ctx;},
+  get stream(){return dest?dest.stream:null;}
  };
-})();
+};
+const music=makeMusic(false);
 
 // ---------- story ----------
 let overlay=null;
@@ -174,47 +176,129 @@ function ring(frac){
 }
 const ease=t=>1-Math.pow(1-Math.min(1,Math.max(0,t)),3);
 function blobs(colors){const w=el('div','aw-blobs');colors.forEach((c,i)=>{const b=el('i');b.style.cssText='background:'+c+';width:'+(220+i*60)+'px;height:'+(220+i*60)+'px;left:'+(i*35-10)+'%;top:'+(10+i*28)+'%;animation-delay:'+(-i*2.5)+'s';w.append(b);});return w;}
-// Share card: a 1080x1920 image drawn on a canvas (text only, no cross-origin images), plus the native share sheet.
+// ---------- share as a video: the summary is drawn on a canvas and recorded together with the synth music ----------
 const SHARE_URL='https://avrahamyona.github.io/nagan-tzaf/';
 const SHARE_LABEL='Avi Music';
-function drawShare(s){
- const W=1080,H=1920,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
- const bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#2a0a1e');bg.addColorStop(.5,'#3a0f4f');bg.addColorStop(1,'#0d0f2e');g.fillStyle=bg;g.fillRect(0,0,W,H);
- const blob=(x,y,r,col)=>{const rg=g.createRadialGradient(x,y,0,x,y,r);rg.addColorStop(0,col);rg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=rg;g.fillRect(0,0,W,H);};
- blob(120,260,620,'rgba(252,60,68,.55)');blob(980,1100,640,'rgba(123,44,255,.5)');blob(300,1750,560,'rgba(255,138,0,.28)');
- g.direction='rtl';g.textAlign='center';g.fillStyle='#fff';
+const INVITE='מוזמנים להצטרף ל-Avi Music';
+const VW=720,VH=1280,VDUR=27;
+function drawFrame(g,t,s){
  const F='system-ui,-apple-system,"Segoe UI",Arial,sans-serif';
- const fit=(t,max,size,w)=>{let z=size;g.font='900 '+z+'px '+F;while(g.measureText(t).width>max&&z>26){z-=2;g.font=w+' '+z+'px '+F;}return t;};
- const txt=(t,y,size,col,w)=>{w=w||'800';g.fillStyle=col||'#fff';g.font=w+' '+size+'px '+F;fit(t,W-160,size,w);g.fillText(t,W/2,y);};
- const year=new Date().getFullYear();
- txt('AVI WRAPPED',170,44,'rgba(255,255,255,.75)','800');
- txt(String(year),330,170,'#fff','900');
- const mins=s.minutes;const big=mins>=10?fmt(mins):fmtMin(mins);
- txt(mins>=1?big:fmt(s.seconds),560,200,'#ff5a62','900');
- txt(mins>=1?'דקות האזנה':'שניות האזנה',650,56,'#fff','800');
- const a=s.topArtists[0];
- if(a){txt('האמן המוביל שלי',800,40,'rgba(255,255,255,.7)','700');txt(a.name,880,92,'#fff','900');}
- const t=s.topSongs[0];
- if(t){txt('השיר המוביל שלי',1010,40,'rgba(255,255,255,.7)','700');txt(t.title,1085,72,'#fff','900');}
- txt('חמשת הגדולים',1215,40,'rgba(255,255,255,.7)','700');
- s.topSongs.slice(0,5).forEach((x,i)=>txt((i+1)+'. '+x.title,1285+i*70,48,'#fff','700'));
- txt(SHARE_LABEL,1740,56,'#fff','900');
- g.fillStyle='rgba(255,255,255,.14)';const w=760,x0=(W-w)/2;g.beginPath();(g.roundRect?g.roundRect(x0,1775,w,84,42):g.rect(x0,1775,w,84));g.fill();
- g.direction='ltr';txt(SHARE_URL.replace(/^https?:\/\//,'').replace(/\/$/,''),1832,38,'#fff','700');
- return c;
+ const cl=x=>Math.max(0,Math.min(1,x)),eo=x=>1-Math.pow(1-cl(x),3);
+ // background
+ const bg=g.createLinearGradient(0,0,VW,VH);bg.addColorStop(0,'#2a0a1e');bg.addColorStop(.5,'#3a0f4f');bg.addColorStop(1,'#0d0f2e');g.fillStyle=bg;g.fillRect(0,0,VW,VH);
+ const blob=(x,y,r,col)=>{const rg=g.createRadialGradient(x,y,0,x,y,r);rg.addColorStop(0,col);rg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=rg;g.fillRect(0,0,VW,VH);};
+ blob(120+Math.sin(t*.5)*90,260+Math.cos(t*.4)*80,460,'rgba(252,60,68,.55)');
+ blob(620+Math.cos(t*.45)*80,720+Math.sin(t*.5)*120,460,'rgba(123,44,255,.5)');
+ blob(240+Math.sin(t*.35)*100,1150+Math.cos(t*.3)*70,420,'rgba(255,138,0,.3)');
+ g.textAlign='center';g.direction='rtl';
+ const txt=(str,y,size,col,w,a,dy)=>{a=a===undefined?1:a;if(a<=0)return;g.save();g.globalAlpha=cl(a);g.fillStyle=col||'#fff';let z=size;g.font=(w||800)+' '+z+'px '+F;while(g.measureText(str).width>VW-80&&z>22){z-=2;g.font=(w||800)+' '+z+'px '+F;}g.fillText(str,VW/2,y+(dy||0)*(1-cl(a)));g.restore();};
+ const fade=(t0,t1)=>Math.min(eo((t-t0)/.6),1-cl((t-(t1-.5))/.5));
+ const mins=s.minutes;
+ // brand bar
+ g.save();g.globalAlpha=.8;g.fillStyle='#fff';g.font='800 24px '+F;g.fillText('AVI WRAPPED',VW/2,70);
+ g.globalAlpha=.25;g.fillRect(40,92,VW-80,4);g.globalAlpha=.9;g.fillRect(40,92,(VW-80)*cl(t/VDUR),4);g.restore();
+ g.save();g.translate(0,110);
+ // scene 1 intro 0-4
+ if(t<4){const a=fade(0,4);txt(String(new Date().getFullYear()),600,190,'#fff',900,a,40);txt('הסיכום שלך',720,54,'rgba(255,255,255,.85)',800,a*cl((t-.5)/.6),30);}
+ // scene 2 minutes 4-9
+ if(t>=4&&t<9){const a=fade(4,9),k=t-4,p=eo(k/2.4);
+  txt('האזנת',400,40,'rgba(255,255,255,.75)',700,a);
+  const val=mins>=1?(mins*p>=10?fmt(mins*p):fmtMin(mins*p)):fmt(s.seconds*p);
+  txt(val,640,200,'#ff5a62',900,a);
+  txt(mins>=1?'דקות':'שניות',740,64,'#fff',800,a);
+  g.save();g.globalAlpha=a;g.lineWidth=14;g.lineCap='round';g.strokeStyle='rgba(255,255,255,.15)';g.beginPath();g.arc(VW/2,590,260,0,Math.PI*2);g.stroke();g.strokeStyle='#ff5a62';g.beginPath();g.arc(VW/2,590,260,-Math.PI/2,-Math.PI/2+Math.PI*2*p*Math.max(.05,Math.min(1,mins/300)));g.stroke();g.restore();
+  txt(s.plays>0?fmt(s.plays)+' האזנות':'',860,38,'rgba(255,255,255,.8)',700,a*cl((k-1.5)/.6));}
+ // scene 3 top artist 9-14
+ const ar=s.topArtists[0];
+ if(ar&&t>=9&&t<14){const a=fade(9,14),k=t-9;
+  txt('האמן שלך',420,40,'rgba(255,255,255,.75)',700,a);
+  g.save();g.globalAlpha=a;const r=150+Math.sin(k*3)*6;const pg=g.createRadialGradient(VW/2,620,10,VW/2,620,r);pg.addColorStop(0,'#ff5a62');pg.addColorStop(1,'#7b2cff');g.fillStyle=pg;g.beginPath();g.arc(VW/2,620,r,0,Math.PI*2);g.fill();g.fillStyle='#fff';g.font='900 150px '+F;g.fillText((ar.name.trim()[0]||'♪'),VW/2,672);g.restore();
+  txt(ar.name,880,78,'#fff',900,a*eo((k-.4)/.7),30);
+  const q=eo((k-1)/1.6);txt((ar.seconds>=60?fmtMin(ar.seconds/60*q)+' דקות':fmt(ar.seconds*q)+' שניות'),960,40,'rgba(255,255,255,.85)',700,a*cl((k-1)/.5));}
+ // scene 4 top song 14-19
+ const ts=s.topSongs[0];
+ if(ts&&t>=14&&t<19){const a=fade(14,19),k=t-14;
+  txt('השיר שלך',420,40,'rgba(255,255,255,.75)',700,a);
+  g.save();g.globalAlpha=a;g.translate(VW/2,640);g.rotate(Math.sin(k*1.5)*.04);const sg=g.createLinearGradient(-200,-200,200,200);sg.addColorStop(0,'#fc3c44');sg.addColorStop(1,'#7b2cff');g.fillStyle=sg;(g.roundRect?(g.beginPath(),g.roundRect(-200,-200,400,400,40),g.fill()):g.fillRect(-200,-200,400,400));g.fillStyle='#fff';g.font='900 190px '+F;g.fillText('♪',0,60);g.restore();
+  txt(ts.title,940,60,'#fff',900,a*eo((k-.4)/.7),30);
+  if(ts.artist)txt(ts.artist,1010,36,'rgba(255,255,255,.8)',700,a*cl((k-.9)/.6));
+  if(ts.plays)txt(fmt(ts.plays)+' האזנות',1070,34,'rgba(255,255,255,.7)',700,a*cl((k-1.3)/.6));}
+ // scene 5 top 5 19-24
+ if(s.topSongs.length&&t>=19&&t<24){const a=fade(19,24),k=t-19;
+  txt('חמשת הגדולים',300,52,'#fff',900,a);
+  s.topSongs.slice(0,5).forEach((x,i)=>{const ai=a*eo((k-.3-i*.35)/.5);txt((i+1)+'. '+x.title,430+i*120,i===0?54:46,i===0?'#ff5a62':'#fff',800,ai,40);if(x.artist)txt(x.artist,470+i*120,28,'rgba(255,255,255,.65)',600,ai,40);});}
+ // outro 24-27
+ if(t>=24){const a=eo((t-24)/.6),k=t-24;
+  txt('מוזמנים להצטרף',560,76,'#fff',900,a,40);
+  txt(SHARE_LABEL,670,60,'#ff5a62',900,a*cl((k-.3)/.5),30);
+  g.save();g.globalAlpha=a*cl((k-.6)/.5);g.fillStyle='rgba(255,255,255,.16)';const w=560,x0=(VW-w)/2;g.beginPath();(g.roundRect?g.roundRect(x0,740,w,76,38):g.rect(x0,740,w,76));g.fill();g.restore();
+  g.direction='ltr';txt(SHARE_URL.replace(/^https?:\/\//,'').replace(/\/$/,''),790,30,'#fff',700,a*cl((k-.6)/.5));g.direction='rtl';}
+ g.restore();
 }
-async function shareSummary(s,btn){
- const old=btn&&btn.textContent;if(btn){btn.disabled=true;btn.textContent='מכין...';}
- try{
-  const c=drawShare(s);
-  const blob=await new Promise(r=>c.toBlob(r,'image/png'));
-  const file=blob&&new File([blob],'avi-wrapped-'+new Date().getFullYear()+'.png',{type:'image/png'});
-  const text='הסיכום שלי ב-'+SHARE_LABEL+' '+new Date().getFullYear()+'\n'+SHARE_URL;
-  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text,url:SHARE_URL});}
-  else if(navigator.share){await navigator.share({text,url:SHARE_URL});}
-  else if(blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='avi-wrapped.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
- }catch(e){/* user cancelled the share sheet */}
- if(btn){btn.disabled=false;btn.textContent=old;}
+function pickMime(){
+ if(typeof MediaRecorder==='undefined')return '';
+ for(const m of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']){try{if(MediaRecorder.isTypeSupported(m))return m;}catch{}}
+ return '';
+}
+// Records the animated summary in real time (about 27 s). Returns {blob,mime}.
+function recordVideo(s,onProgress){
+ return new Promise((resolve,reject)=>{
+  try{
+   const mime=pickMime();if(!mime||!HTMLCanvasElement.prototype.captureStream)return reject(new Error('unsupported'));
+   const cv=document.createElement('canvas');cv.width=VW;cv.height=VH;const g=cv.getContext('2d');
+   const mus=makeMusic(true);mus.start();
+   const vs=cv.captureStream(30);const as=mus.stream;
+   const tracks=[...vs.getVideoTracks(),...(as?as.getAudioTracks():[])];
+   const rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mime,videoBitsPerSecond:3500000,audioBitsPerSecond:128000});
+   const chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+   rec.onerror=e=>{mus.fadeOut(50);reject(e.error||new Error('rec'));};
+   rec.onstop=()=>{resolve({blob:new Blob(chunks,{type:mime.split(';')[0]}),mime:mime.split(';')[0]});};
+   const t0=performance.now();let stopped=false;
+   const frame=()=>{
+    const t=(performance.now()-t0)/1000;
+    drawFrame(g,Math.min(t,VDUR),s);if(onProgress)onProgress(Math.min(1,t/VDUR));
+    if(t>=VDUR+.3){if(!stopped){stopped=true;mus.fadeOut(300);setTimeout(()=>{try{rec.stop();}catch{}},350);}return;}
+    requestAnimationFrame(frame);
+   };
+   drawFrame(g,0,s);rec.start(500);requestAnimationFrame(frame);
+  }catch(e){reject(e);}
+ });
+}
+const shareText=()=>INVITE+'\n'+SHARE_URL;
+let lastVideo=null;
+async function shareFile(v){
+ const ext=v.mime==='video/mp4'?'mp4':'webm';
+ const file=new File([v.blob],'avi-wrapped-'+new Date().getFullYear()+'.'+ext,{type:v.mime});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:shareText()});return 'shared';}
+ if(navigator.share){await navigator.share({text:shareText()});return 'text';}
+ const u=URL.createObjectURL(v.blob),a=document.createElement('a');a.href=u;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),8000);return 'download';
+}
+// Share flow in two taps: the first records, the second (a fresh tap) opens the share sheet, because browsers only allow sharing right after a tap.
+function openShare(s,rootEl){rootEl=rootEl||document.body;
+ const old=document.getElementById('aviWrappedShare');if(old)old.remove();
+ const box=el('div');box.id='aviWrappedShare';
+ box.style.cssText='position:absolute;inset:0;z-index:20;background:#0a0618;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:28px;text-align:center;color:#fff;direction:rtl';
+ const msg=el('div','','מכין סרטון לשיתוף...');msg.style.cssText='font:800 22px system-ui';
+ const sub=el('div','','הסרטון מוקלט בזמן אמת (כ-30 שניות). השאר את המסך פתוח.');sub.style.cssText='font:500 15px system-ui;opacity:.75';
+ const bar=el('div');bar.style.cssText='width:70%;height:8px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden';const fill=el('i');fill.style.cssText='display:block;height:100%;width:0;background:linear-gradient(90deg,#fc3c44,#7b2cff)';bar.append(fill);
+ const mk=(label,pri)=>{const b=el('button','',label);b.style.cssText='border:0;border-radius:14px;padding:14px 26px;font:800 18px system-ui;color:#fff;background:'+(pri?'linear-gradient(90deg,#fc3c44,#7b2cff)':'rgba(255,255,255,.16)');return b;};
+ const cancel=mk('ביטול',false);let dead=false;cancel.onclick=e=>{e.stopPropagation();dead=true;box.remove();};
+ box.addEventListener('click',e=>e.stopPropagation());box.addEventListener('pointerdown',e=>e.stopPropagation());
+ box.append(msg,sub,bar,cancel);rootEl.append(box);
+ recordVideo(s,f=>{fill.style.width=Math.round(f*100)+'%';}).then(v=>{
+  if(dead)return;lastVideo=v;
+  msg.textContent='הסרטון מוכן';sub.textContent='';bar.remove();cancel.remove();
+  const vid=document.createElement('video');vid.src=URL.createObjectURL(v.blob);vid.muted=true;vid.loop=true;vid.autoplay=true;vid.playsInline=true;vid.setAttribute('playsinline','');vid.style.cssText='height:46vh;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.5)';vid.play().catch(()=>{});
+  const sh=mk('שיתוף',true),cx=mk('סגירה',false);
+  sh.onclick=async()=>{sh.disabled=true;try{const r=await shareFile(v);if(r==='download')sub.textContent='הסרטון ירד למכשיר';}catch{}sh.disabled=false;};
+  cx.onclick=()=>box.remove();
+  const row=el('div');row.style.cssText='display:flex;gap:12px';row.append(sh,cx);
+  box.append(vid,row,sub);
+ }).catch(()=>{
+  if(dead)return;msg.textContent='הדפדפן הזה לא תומך בהקלטת סרטון';sub.textContent='אפשר לשתף את הקישור בלבד.';bar.remove();
+  const b=mk('שיתוף קישור',true);b.onclick=async()=>{try{if(navigator.share)await navigator.share({text:shareText()});else if(navigator.clipboard)await navigator.clipboard.writeText(shareText());}catch{}};
+  cancel.textContent='סגירה';box.append(b);
+ });
 }
 function buildScenes(s){
  const year=new Date().getFullYear(),scenes=[];
@@ -280,7 +364,7 @@ function buildScenes(s){
   if(s.best)lines.push('היום הכי חזק: '+dayLabel(s.best.day)+' · '+fmtSec(s.best.seconds));
   lines.push(s.plays>0?fmt(s.plays)+' האזנות בסך הכול':'עוד בלי האזנה מלאה (30 שניות ומעלה)');
   const dim=el('div','aw-dim',lines.join('\n'));dim.style.cssText='position:relative;white-space:pre-line;animation:awUp .7s .9s both;line-height:1.6';
-  const act=el('div','aw-actions');const again=el('button','sec','לראות שוב'),close=el('button','pri','סגירה');again.dataset.act='again';close.dataset.act='close';const shr=el('button','pri','שיתוף');shr.dataset.act='share';shr.onclick=e=>{e.stopPropagation();shareSummary(s,shr);};act.append(shr,again,close);
+  const act=el('div','aw-actions');const again=el('button','sec','לראות שוב'),close=el('button','pri','סגירה');again.dataset.act='again';close.dataset.act='close';const shr=el('button','pri','שיתוף');shr.dataset.act='share';shr.onclick=e=>{e.stopPropagation();openShare(s,document.getElementById('aviWrapped'));};act.append(shr,again,close);
   sc.append(k,big,dim,act);scenes.push({dur:Infinity,node:sc,final:true});
  }
  return scenes;
@@ -388,7 +472,7 @@ function showDiag(){
  const p=window.aviAccount&&window.aviAccount.profile;
  let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
  const box=document.getElementById('listenBody');
- const t=['Wrapped v237','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
+ const t=['Wrapped v238','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
  let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
  d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
  d.onclick=()=>d.remove();document.body.append(d);
@@ -405,5 +489,5 @@ setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();if(!probed&&!probing
 document.addEventListener('click',()=>setTimeout(sweep,150),true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
 setTimeout(sweep,300);
-window.aviWrapped={drawShare,share:shareSummary,diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
+window.aviWrapped={drawFrame,record:recordVideo,openShare,diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
 })();
