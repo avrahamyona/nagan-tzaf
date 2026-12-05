@@ -75,8 +75,9 @@ const desktopArtistRenderer=renderArtistBody;renderArtistBody=function(songs,alb
 (function(){
  const player=$('player');
  player.addEventListener('pointerdown',e=>{
+  if(innerWidth<820)return; // mobile: the v241 swipe-down drag (top through artwork bottom) owns the gesture
   if(e.target.closest('button,input,a,video,.volrow,#ytwrap,.pmeta2'))return;
-  if(innerWidth>=820||!e.target.closest('.player-topbar,.pgrab'))e.stopImmediatePropagation();
+  e.stopImmediatePropagation();
  },true);
 })();
 
