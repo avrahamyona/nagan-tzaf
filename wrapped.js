@@ -10,16 +10,10 @@ const OWNER_KEY='avi_wrapped_owner_v1';
 const DIAG={probe:'-',err:'-',status:'-'};
 let probed=false,probing=false,probeFails=0;
 const OWNER_EMAIL='avrahamyona10@gmail.com';
-const isOwner=()=>{
- if(probed)return true;
- const p=window.aviAccount&&window.aviAccount.profile;if(!p)return false;
- try{
-  if(p.admin===true){localStorage.setItem(OWNER_KEY,String(p.email||'').toLowerCase());return true;}
-  if(p.admin===false){localStorage.removeItem(OWNER_KEY);return false;}
-  const em=String(p.email||'').toLowerCase();
-  return !!em&&(em===OWNER_EMAIL||localStorage.getItem(OWNER_KEY)===em);
- }catch{return p.admin===true;}
-};
+// v239: open to every signed-in user. Each user only ever reads and writes their own days on the server (keyed by the account).
+const isOwner=()=>{const p=window.aviAccount&&window.aviAccount.profile;return !!(p&&typeof p.email==='string'&&p.email);};
+// The test helpers (floating pill, diagnostic panel) stay owner-only.
+const isDev=()=>{const p=window.aviAccount&&window.aviAccount.profile;return !!p&&(p.admin===true||String(p.email||'').toLowerCase()===OWNER_EMAIL);};
 async function probe(){
  if(probing)return;probing=true;
  try{const a=window.aviAccount;if(!a||!a.api){DIAG.probe='no-account';return;}
@@ -462,17 +456,18 @@ function addProfileRow(){
 }
 function addFloat(){
  const ex=document.getElementById('aviWrappedFloat');
- if(!isOwner()||!cardLive()){if(ex)ex.remove();return;}
+ if(!isDev()||!cardLive()){if(ex)ex.remove();return;}
  if(ex)return;
  const b=el('button','','✨ Avi Wrapped');b.id='aviWrappedFloat';b.type='button';
  b.style.cssText='position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9000;padding:8px 16px;border:0;border-radius:999px;background:linear-gradient(90deg,#fc3c44,#7b2cff);color:#fff;font:700 14px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.45)';
  b.onclick=()=>openStory();document.body.append(b);
 }
 function showDiag(){
+ if(!isDev())return;
  const p=window.aviAccount&&window.aviAccount.profile;
  let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
  const box=document.getElementById('listenBody');
- const t=['Wrapped v238','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
+ const t=['Wrapped v239','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
  let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
  d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
  d.onclick=()=>d.remove();document.body.append(d);
@@ -485,7 +480,7 @@ window.addEventListener('error',e=>{DIAG.err=String(e.message||'').slice(0,120);
 })();
 let ticks=0;
 function sweep(){addEntry();addProfileRow();addFloat();}
-setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();if(!probed&&!probing&&(ticks===2||ticks%(probeFails>3?60:20)===3))probe();},1000);
+setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();},1000);
 document.addEventListener('click',()=>setTimeout(sweep,150),true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
 setTimeout(sweep,300);
