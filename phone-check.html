@@ -1,0 +1,29 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>בדיקת חיבור</title>
+<style>body{font:17px -apple-system,Arial;margin:0;padding:18px;background:#111;color:#fff}button{font:inherit;border:0;border-radius:12px;padding:14px 18px;margin:6px 0;width:100%;background:#e82c42;color:#fff}pre{white-space:pre-wrap;word-break:break-word;background:#1e1e1e;border-radius:10px;padding:12px;font:14px/1.5 ui-monospace,Menlo,monospace;direction:ltr;text-align:left}h1{font-size:21px}</style></head><body>
+<h1>בדיקת חיבור של הטלפון</h1>
+<p>לחץ על הכפתור הראשון, חכה כ-20 שניות, ואז על השני (נגינה). בסוף צלם מסך ושלח.</p>
+<button id="b1">1. בדיקת רשת</button><button id="b2">2. בדיקת נגינה</button>
+<pre id="out">מוכן.</pre>
+<script>
+const AUDIO='https://avi-music-audio.avi-music.workers.dev',ACC='https://avi-music-account-staging.avi-music.workers.dev',ID='dQw4w9WgXcQ';
+const out=document.getElementById('out');const log=s=>{out.textContent+='\n'+s;};
+log(navigator.userAgent.slice(0,110));
+const c=navigator.connection;log('connection: '+(c?(c.effectiveType+' rtt='+c.rtt+' down='+c.downlink):'n/a')+' | standalone='+(navigator.standalone===true));
+async function t(name,url,opt={},ms=15000){const t0=performance.now(),ac=new AbortController,tm=setTimeout(()=>ac.abort(),ms);
+ try{const r=await fetch(url,{...opt,signal:ac.signal,cache:'no-store'});const b=await r.arrayBuffer();log(name+': '+r.status+' '+Math.round(performance.now()-t0)+'ms bytes='+b.byteLength+' cr='+(r.headers.get('content-range')||'-'));}
+ catch(e){log(name+': FAIL '+e.name+' '+Math.round(performance.now()-t0)+'ms');}finally{clearTimeout(tm);}}
+document.getElementById('b1').onclick=async()=>{out.textContent='';log('התחלתי '+new Date().toLocaleTimeString('he-IL'));
+ await t('github.io page','phone-check.html');
+ await t('audio healthz',AUDIO+'/healthz');
+ await t('account healthz',ACC+'/healthz');
+ await t('audio range0-1',AUDIO+'/audio/'+ID,{headers:{Range:'bytes=0-1'}});
+ await t('audio range0-1 again',AUDIO+'/audio/'+ID,{headers:{Range:'bytes=0-1'}});
+ await t('account range0-1',ACC+'/audio/'+ID,{headers:{Range:'bytes=0-1'}});
+ await t('audio 500KB',AUDIO+'/audio/'+ID,{headers:{Range:'bytes=0-499999'}});
+ log('סיום בדיקת רשת');};
+document.getElementById('b2').onclick=()=>{log('--- נגינה ---');
+ const a=new Audio();a.preload='auto';const ev=[];const t0=performance.now();
+ for(const e of ['loadstart','loadedmetadata','canplay','playing','waiting','stalled','error','abort','emptied'])a.addEventListener(e,()=>{log(Math.round(performance.now()-t0)+'ms '+e+' rs='+a.readyState+' net='+a.networkState+(a.error?' err='+a.error.code:''));});
+ a.src=AUDIO+'/audio/'+ID;const p=a.play();if(p)p.then(()=>log('play() אושר'),e=>log('play() נדחה '+e.name));
+ setTimeout(()=>{log('אחרי 15 שניות: currentTime='+a.currentTime.toFixed(1)+' paused='+a.paused+' rs='+a.readyState+' err='+(a.error?a.error.code:0));a.pause();},15000);};
+</script></body></html>
