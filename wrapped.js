@@ -529,37 +529,7 @@ document.addEventListener('avi-account-ready',()=>setTimeout(addEntry,150));
 const lb=document.getElementById('listenBody');
 if(lb)new MutationObserver(()=>{if(isOwner()&&!document.getElementById('aviWrappedEntry'))addEntry();}).observe(lb,{childList:true});
 // The profile can turn into the owner profile after the first events (cached login, then server answer), so keep checking.
-function addProfileRow(){
- const links=document.getElementById('aviProfileLinks'),ex=document.getElementById('aviWrappedRow');
- if(!links||!isOwner()){if(ex&&!isOwner())ex.remove();return;}
- if(ex)return;
- const b=el('button','profile-row','Avi Wrapped · הסיכום שלך');b.id='aviWrappedRow';b.type='button';b.onclick=()=>{openStory();};
- links.append(b);
-}
-function addFloat(){
- const ex=document.getElementById('aviWrappedFloat');
- if(!isDev()||!cardLive()){if(ex)ex.remove();return;}
- if(ex)return;
- const b=el('button','','✨ Avi Wrapped');b.id='aviWrappedFloat';b.type='button';
- b.style.cssText='position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9000;padding:8px 16px;border:0;border-radius:999px;background:linear-gradient(90deg,#fc3c44,#7b2cff);color:#fff;font:700 14px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.45)';
- b.onclick=()=>openStory();document.body.append(b);
-}
-function showDiag(){
- if(!isDev())return;
- const p=window.aviAccount&&window.aviAccount.profile;
- let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
- const box=document.getElementById('listenBody');
- const t=['Wrapped v240','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err,'webcodecs: V='+(typeof VideoEncoder)+' A='+(typeof AudioEncoder)+' rec='+(typeof MediaRecorder),'last video: '+(DIAG.video||'-')].join('\n');
- let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
- d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
- d.onclick=()=>d.remove();document.body.append(d);
-}
-window.addEventListener('error',e=>{DIAG.err=String(e.message||'').slice(0,120);});
-(function(){let tm=0;const chip=()=>document.getElementById('verChip');
- document.addEventListener('touchstart',e=>{if(e.target.closest&&e.target.closest('#verChip,#engineBadge')){tm=setTimeout(showDiag,800);}},{passive:true,capture:true});
- const c=()=>clearTimeout(tm);document.addEventListener('touchend',c,true);document.addEventListener('touchmove',c,true);
- document.addEventListener('mousedown',e=>{if(e.target.closest&&e.target.closest('#verChip,#engineBadge'))tm=setTimeout(showDiag,800);},true);document.addEventListener('mouseup',c,true);
-})();
+function addProfileRow(){const ex=document.getElementById('aviWrappedRow');if(ex)ex.remove();}
 let ticks=0;
 function sweep(){addEntry();addProfileRow();addFloat();}
 setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();},1000);
