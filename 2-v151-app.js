@@ -1826,36 +1826,70 @@ $('cOpenYT').addEventListener('click', async () => {
 });
 
 /* ---------- player open/close ---------- */
-const openPlayer = () => { $('player').classList.remove('hidden'); };
+let playerCollapseSeq = 0;
+const openPlayer = () => {
+  playerCollapseSeq++;
+  const p = $('player');
+  p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = ''; p.style.transformOrigin = '';
+  p.classList.remove('hidden');
+};
 const closePlayer = () => { $('player').classList.add('hidden'); };
-$('pDown').addEventListener('click', closePlayer);
+/* swipe down to close: the player follows the finger and collapses into the mini player (approved 5.12, report a2c812e1) */
+const collapsePlayer = () => {
+  const p = $('player'), mini = $('mini');
+  if (p.classList.contains('hidden')) return;
+  if (mini.classList.contains('hidden') || matchMedia('(prefers-reduced-motion: reduce)').matches) { closePlayer(); return; }
+  const seq = ++playerCollapseSeq;
+  const pr = p.getBoundingClientRect(), mr = mini.getBoundingClientRect();
+  const scale = Math.max(mr.height / pr.height, 0.02);
+  const dx = (mr.left + mr.width / 2) - (pr.left + pr.width / 2);
+  const dyC = (mr.top + mr.height / 2) - (pr.top + pr.height / 2);
+  p.style.pointerEvents = 'none';
+  p.style.transformOrigin = 'center center';
+  p.style.transition = 'transform .3s cubic-bezier(.32,.72,0,1), opacity .2s ease .08s';
+  p.style.transform = 'translate(' + dx + 'px,' + dyC + 'px) scale(' + scale + ')';
+  p.style.opacity = '0';
+  setTimeout(() => {
+    if (seq !== playerCollapseSeq) return;
+    p.classList.add('hidden');
+    p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = ''; p.style.transformOrigin = '';
+  }, 330);
+};
+$('pDown').addEventListener('click', () => collapsePlayer());
 (function playerDrag() {
   const p = $('player');
   const dragCss = document.createElement('style');
-  dragCss.textContent = '#player .player-topbar,#player #artWrap,#player #pBg,#player #pArt{touch-action:none}#player .pinner{touch-action:pan-x}';
+  dragCss.textContent = '#player .pinner,#player .pinner *,#player #pBg{touch-action:none}'
+    + '#player .ptitlerow,#player .ptitlerow *,#player .seekrow,#player .seekrow *,#player .volrow,#player .volrow *,'
+    + '#player .pcontrols,#player .pcontrols *,#player .seek10,#player .seek10 *,#player .pbottom,#player .pbottom *{touch-action:auto}';
   document.head.appendChild(dragCss);
-  let startY = null, dy = 0, dragging = false, pid = null;
+  let startY = null, dy = 0, dragging = false, pid = null, vel = 0, lastT = 0, lastY = 0;
   p.addEventListener('pointerdown', e => {
     if (p.classList.contains('hidden')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.target.closest('button, input, a, .volrow, .pmeta2, .ptitlerow, .seekrow, .pcontrols, .seek10, .pbottom')) return;
     const aw = $('artWrap'), zoneBottom = aw ? aw.getBoundingClientRect().bottom : 0;
     if (!zoneBottom || e.clientY > zoneBottom) return;
-    startY = e.clientY; dy = 0; dragging = true; pid = e.pointerId;
+    startY = e.clientY; dy = 0; dragging = true; pid = e.pointerId; vel = 0; lastT = e.timeStamp; lastY = e.clientY;
     p.style.transition = 'none';
     try { p.setPointerCapture(pid); } catch {}
   });
   p.addEventListener('pointermove', e => {
     if (!dragging || e.pointerId !== pid) return;
     dy = Math.max(0, e.clientY - startY);
+    const dt = e.timeStamp - lastT;
+    if (dt > 0) { vel = 0.75 * vel + 0.25 * ((e.clientY - lastY) / dt); lastT = e.timeStamp; lastY = e.clientY; }
     p.style.transform = 'translateY(' + dy + 'px)';
   });
   const end = e => {
     if (!dragging || (e && e.pointerId !== pid)) return;
     dragging = false;
-    p.style.transition = '';
-    p.style.transform = '';
-    if (dy > 120) closePlayer();
+    const shouldClose = dy > 120 || vel > 0.6;
     startY = null; dy = 0; pid = null;
+    if (shouldClose) { collapsePlayer(); return; }
+    p.style.transition = 'transform .28s cubic-bezier(.32,.72,0,1)';
+    p.style.transform = '';
+    setTimeout(() => { if (!dragging) p.style.transition = ''; }, 300);
   };
   p.addEventListener('pointerup', end);
   p.addEventListener('pointercancel', end);
