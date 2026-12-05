@@ -1828,14 +1828,13 @@ $('cOpenYT').addEventListener('click', async () => {
 /* ---------- player open/close ---------- */
 let playerCollapseSeq = 0;
 const playerReduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-/* morph geometry: full player <-> mini player rect (same shape both directions) */
-const playerMiniMorph = (p) => {
+/* morph geometry: translate distance so the player converges on the mini player's spot (same path both directions) */
+const playerMiniSlide = (p) => {
   const mini = $('mini');
   if (mini.classList.contains('hidden')) return null;
   const mr = mini.getBoundingClientRect(), pr = p.getBoundingClientRect();
   if (!mr.width || !pr.width) return null;
-  return { sx: Math.max(mr.width / pr.width, .03), sy: Math.max(mr.height / pr.height, .03),
-    dx: (mr.left + mr.width / 2) - (pr.left + pr.width / 2), dy: (mr.top + mr.height / 2) - (pr.top + pr.height / 2) };
+  return (mr.top + mr.height / 2) - (pr.top + pr.height / 2);
 };
 const openPlayer = () => {
   playerCollapseSeq++;
@@ -1843,11 +1842,12 @@ const openPlayer = () => {
   p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = ''; p.style.transformOrigin = '';
   p.classList.remove('hidden');
   if (innerWidth < 820 && !playerReduceMotion()) {
-    const m = playerMiniMorph(p);
-    if (m) {
+    const start = playerMiniSlide(p);
+    if (start !== null) {
       p.style.transition = 'none';
       const anim = p.animate([
-        { transform: 'translate(' + m.dx + 'px,' + m.dy + 'px) scale(' + m.sx + ',' + m.sy + ')', opacity: .5, borderRadius: '20px' },
+        { transform: 'translateY(' + start + 'px)', opacity: 0, borderRadius: '24px' },
+        { transform: 'translateY(' + (start * .35) + 'px)', opacity: .92, borderRadius: '14px', offset: .55 },
         { transform: 'none', opacity: 1, borderRadius: '0' }
       ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
       const done = () => { p.style.transition = ''; };
@@ -1856,24 +1856,24 @@ const openPlayer = () => {
   }
 };
 const closePlayer = () => { $('player').classList.add('hidden'); };
-/* swipe down to close: the player follows the finger and morphs back into the mini player (approved 5.12, report a2c812e1) */
+/* swipe down to close: the player follows the finger, then slides into the mini player's spot while fading out - no scaling, so the artwork never squishes or blanks (approved 5.12, report a2c812e1) */
 const collapsePlayer = () => {
   const p = $('player');
   if (p.classList.contains('hidden')) return;
   if (innerWidth >= 820 || playerReduceMotion()) { closePlayer(); return; }
-  const m = playerMiniMorph(p);
-  if (!m) { closePlayer(); return; }
+  const target = playerMiniSlide(p);
+  if (target === null) { closePlayer(); return; }
   const seq = ++playerCollapseSeq;
-  let bx = 0, by = 0;
+  let by = 0;
   const cs = getComputedStyle(p).transform;
-  if (cs && cs !== 'none') { const mm = cs.match(/matrix\(([^)]+)\)/); if (mm) { const v = mm[1].split(',').map(Number); bx = v[4]; by = v[5]; } }
-  const from = (bx || by) ? 'translate(' + bx + 'px,' + by + 'px)' : 'none';
+  if (cs && cs !== 'none') { const mm = cs.match(/matrix\(([^)]+)\)/); if (mm) by = Number(mm[1].split(',')[5]) || 0; }
   p.style.pointerEvents = 'none';
   p.style.transition = 'none';
   const anim = p.animate([
-    { transform: from, opacity: 1, borderRadius: '0' },
-    { transform: 'translate(' + (bx + m.dx) + 'px,' + (by + m.dy) + 'px) scale(' + m.sx + ',' + m.sy + ')', opacity: .35, borderRadius: '20px' }
-  ], { duration: 180, easing: 'cubic-bezier(.4,.5,.2,1)', fill: 'forwards' });
+    { transform: 'translateY(' + by + 'px)', opacity: 1, borderRadius: '0' },
+    { transform: 'translateY(' + (by + (target - by) * .6) + 'px)', opacity: .8, borderRadius: '18px', offset: .55 },
+    { transform: 'translateY(' + target + 'px)', opacity: 0, borderRadius: '24px' }
+  ], { duration: 200, easing: 'cubic-bezier(.4,.5,.2,1)', fill: 'forwards' });
   const done = () => {
     if (seq !== playerCollapseSeq) { anim.cancel(); return; }
     p.classList.add('hidden');
@@ -1881,7 +1881,7 @@ const collapsePlayer = () => {
     p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = '';
   };
   anim.onfinish = done;
-  setTimeout(done, 300);
+  setTimeout(done, 320);
 };
 $('pDown').addEventListener('click', () => collapsePlayer());
 (function playerDrag() {
