@@ -1827,33 +1827,61 @@ $('cOpenYT').addEventListener('click', async () => {
 
 /* ---------- player open/close ---------- */
 let playerCollapseSeq = 0;
+const playerReduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* morph geometry: full player <-> mini player rect (same shape both directions) */
+const playerMiniMorph = (p) => {
+  const mini = $('mini');
+  if (mini.classList.contains('hidden')) return null;
+  const mr = mini.getBoundingClientRect(), pr = p.getBoundingClientRect();
+  if (!mr.width || !pr.width) return null;
+  return { sx: Math.max(mr.width / pr.width, .03), sy: Math.max(mr.height / pr.height, .03),
+    dx: (mr.left + mr.width / 2) - (pr.left + pr.width / 2), dy: (mr.top + mr.height / 2) - (pr.top + pr.height / 2) };
+};
 const openPlayer = () => {
   playerCollapseSeq++;
   const p = $('player');
   p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = ''; p.style.transformOrigin = '';
   p.classList.remove('hidden');
+  if (innerWidth < 820 && !playerReduceMotion()) {
+    const m = playerMiniMorph(p);
+    if (m) {
+      p.style.transition = 'none';
+      const anim = p.animate([
+        { transform: 'translate(' + m.dx + 'px,' + m.dy + 'px) scale(' + m.sx + ',' + m.sy + ')', opacity: .5, borderRadius: '20px' },
+        { transform: 'none', opacity: 1, borderRadius: '0' }
+      ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      const done = () => { p.style.transition = ''; };
+      anim.onfinish = done; anim.oncancel = done;
+    }
+  }
 };
 const closePlayer = () => { $('player').classList.add('hidden'); };
-/* swipe down to close: the player follows the finger and collapses into the mini player (approved 5.12, report a2c812e1) */
+/* swipe down to close: the player follows the finger and morphs back into the mini player (approved 5.12, report a2c812e1) */
 const collapsePlayer = () => {
-  const p = $('player'), mini = $('mini');
+  const p = $('player');
   if (p.classList.contains('hidden')) return;
-  if (mini.classList.contains('hidden') || matchMedia('(prefers-reduced-motion: reduce)').matches) { closePlayer(); return; }
+  if (innerWidth >= 820 || playerReduceMotion()) { closePlayer(); return; }
+  const m = playerMiniMorph(p);
+  if (!m) { closePlayer(); return; }
   const seq = ++playerCollapseSeq;
-  const pr = p.getBoundingClientRect(), mr = mini.getBoundingClientRect();
-  const scale = Math.max(mr.height / pr.height, 0.02);
-  const dx = (mr.left + mr.width / 2) - (pr.left + pr.width / 2);
-  const dyC = (mr.top + mr.height / 2) - (pr.top + pr.height / 2);
+  let bx = 0, by = 0;
+  const cs = getComputedStyle(p).transform;
+  if (cs && cs !== 'none') { const mm = cs.match(/matrix\(([^)]+)\)/); if (mm) { const v = mm[1].split(',').map(Number); bx = v[4]; by = v[5]; } }
+  const from = (bx || by) ? 'translate(' + bx + 'px,' + by + 'px)' : 'none';
   p.style.pointerEvents = 'none';
-  p.style.transformOrigin = 'center center';
-  p.style.transition = 'transform .3s cubic-bezier(.32,.72,0,1), opacity .2s ease .08s';
-  p.style.transform = 'translate(' + dx + 'px,' + dyC + 'px) scale(' + scale + ')';
-  p.style.opacity = '0';
-  setTimeout(() => {
-    if (seq !== playerCollapseSeq) return;
+  p.style.transition = 'none';
+  const anim = p.animate([
+    { transform: from, opacity: 1, borderRadius: '0' },
+    { transform: 'translate(' + (bx + m.dx) + 'px,' + (by + m.dy) + 'px) scale(' + m.sx + ',' + m.sy + ')', opacity: .35, borderRadius: '20px' }
+  ], { duration: 180, easing: 'cubic-bezier(.4,.5,.2,1)', fill: 'forwards' });
+  const done = () => {
+    if (seq !== playerCollapseSeq) { anim.cancel(); return; }
     p.classList.add('hidden');
-    p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = ''; p.style.transformOrigin = '';
-  }, 330);
+    anim.cancel();
+    p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = '';
+  };
+  anim.onfinish = done;
+  setTimeout(done, 300);
 };
 $('pDown').addEventListener('click', () => collapsePlayer());
 (function playerDrag() {
@@ -1887,7 +1915,7 @@ $('pDown').addEventListener('click', () => collapsePlayer());
     const shouldClose = dy > 120 || (vel > 0.5 && dy > 40);
     startY = null; dy = 0; pid = null;
     if (shouldClose) { collapsePlayer(); return; }
-    p.style.transition = 'transform .28s cubic-bezier(.32,.72,0,1)';
+    p.style.transition = 'transform .2s cubic-bezier(.32,.72,0,1)';
     p.style.transform = '';
     setTimeout(() => { if (!dragging) p.style.transition = ''; }, 300);
   };
