@@ -7,7 +7,7 @@ const SYNC_KEY='avi_wrapped_sync_v1';
 const OWNER_KEY='avi_wrapped_owner_v1';
 // The server flag (profile.admin) is the truth. The saved login shows the app before the server answers and has no flag,
 // so a past server confirmation for the same email is remembered. Data routes stay owner-only on the server.
-const DIAG={probe:'-',err:'-',status:'-'};
+const DIAG={probe:'-',err:'-',status:'-',video:'-'};
 let probed=false,probing=false,probeFails=0;
 const OWNER_EMAIL='avrahamyona10@gmail.com';
 // v239: open to every signed-in user. Each user only ever reads and writes their own days on the server (keyed by the account).
@@ -127,8 +127,9 @@ const makeMusic=(rec)=>{
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.16,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+BEAT*3.6);
   o.connect(g);g.connect(master);o.start(t);o.stop(t+BEAT*3.7);
  }
- function schedule(){
-  while(nextT<ctx.currentTime+1.2){
+ function schedule(lim){
+  if(typeof lim!=='number')lim=ctx.currentTime+1.2;
+  while(nextT<lim){
    const bar=Math.floor(step/4)%4,beat=step%4,chord=CH[bar];
    if(beat===0){pad(chord,nextT,BEAT*4);bass(chord[0],nextT);}
    const arp=[chord[1]*2,chord[2]*2,chord[3]*2,chord[2]*2];
@@ -151,6 +152,13 @@ const makeMusic=(rec)=>{
    if(!ctx)return;clearInterval(timer);timer=null;const c=ctx,g=master;ctx=null;master=null;
    try{g.gain.cancelScheduledValues(c.currentTime);g.gain.setValueAtTime(g.gain.value,c.currentTime);g.gain.linearRampToValueAtTime(0,c.currentTime+ms/1000);}catch{}
    setTimeout(()=>{try{c.close();}catch{}},ms+200);
+  },
+  async renderOffline(dur){
+   const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+   const c=new OAC(2,Math.ceil(48000*dur),48000);ctx=c;master=c.createGain();
+   master.gain.setValueAtTime(0,0);master.gain.linearRampToValueAtTime(.8,1.5);master.gain.setValueAtTime(.8,dur-1.5);master.gain.linearRampToValueAtTime(0,dur);
+   master.connect(c.destination);step=0;nextT=.1;schedule(dur);
+   try{return await c.startRendering();}finally{ctx=null;master=null;}
   },
   get on(){return !!ctx;},
   get stream(){return dest?dest.stream:null;}
@@ -234,6 +242,70 @@ function pickMime(){
  for(const m of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']){try{if(MediaRecorder.isTypeSupported(m))return m;}catch{}}
  return '';
 }
+// Preferred path: render every frame faster than real time and encode with WebCodecs, then write a normal (not fragmented) MP4.
+// This does not depend on MediaRecorder, which truncated the file on iOS.
+function loadScript(src){return new Promise((ok,no)=>{if(window.Mp4Muxer)return ok();const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error('muxer_load'));document.head.append(e);});}
+async function exportMp4(s,onProgress,opts){
+ if(typeof VideoEncoder==='undefined'||typeof VideoFrame==='undefined')throw new Error('no_webcodecs');
+ const vcfg=async()=>{for(const codec of ['avc1.640028','avc1.64001f','avc1.4d001f','avc1.42001f']){const c={codec,width:VW,height:VH,bitrate:3500000,framerate:30,avc:{format:'avc'}};try{const r=await VideoEncoder.isConfigSupported(c);if(r&&r.supported)return r.config||c;}catch{}}return null;};
+ const vc=await vcfg();if(!vc)throw new Error('no_h264');
+ let withAudio=typeof AudioEncoder!=='undefined'&&typeof AudioData!=='undefined';
+ const useOpus=!!(opts&&opts.opus);
+ const acfg=useOpus?{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:96000}:{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000};
+ if(withAudio){try{const r=await AudioEncoder.isConfigSupported(acfg);withAudio=!!(r&&r.supported);}catch{withAudio=false;}}
+ await loadScript('mp4-muxer.js?v=240');
+ const M=window.Mp4Muxer;if(!M)throw new Error('no_muxer');
+ // Audio first: render the synth offline and encode it. If anything fails the video is still made, without music.
+ const achunks=[];
+ if(withAudio){
+  try{
+   const audioBuf=await makeMusic(true).renderOffline(VDUR);
+   let aerr=null;
+   const aenc=new AudioEncoder({output:(chunk,meta)=>achunks.push([chunk,meta]),error:e=>{aerr=e;}});
+   aenc.configure(acfg);
+   const L=audioBuf.getChannelData(0),R=audioBuf.numberOfChannels>1?audioBuf.getChannelData(1):L,CH=4800;
+   for(let o=0;o<L.length;o+=CH){
+    if(aerr)throw aerr;
+    const n=Math.min(CH,L.length-o),data=new Float32Array(n*2);data.set(L.subarray(o,o+n),0);data.set(R.subarray(o,o+n),n);
+    const ad=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(o/48000*1e6),data});
+    aenc.encode(ad);ad.close();
+    if(aenc.encodeQueueSize>20)await new Promise(r=>setTimeout(r,4));
+   }
+   await aenc.flush();aenc.close();
+   if(aerr||!achunks.length)throw aerr||new Error('no_audio');
+  }catch{withAudio=false;achunks.length=0;}
+ }
+ const target=new M.ArrayBufferTarget();
+ const muxer=new M.Muxer({target,video:{codec:'avc',width:VW,height:VH,frameRate:30},...(withAudio?{audio:{codec:useOpus?'opus':'aac',numberOfChannels:2,sampleRate:48000}}:{}),fastStart:'in-memory',firstTimestampBehavior:'offset'});
+ let err=null;
+ const venc=new VideoEncoder({output:(chunk,meta)=>muxer.addVideoChunk(chunk,meta),error:e=>{err=e;}});
+ venc.configure(vc);
+ const cv=document.createElement('canvas');cv.width=VW;cv.height=VH;const g=cv.getContext('2d');
+ const N=Math.round(VDUR*30);
+ for(let i=0;i<N;i++){
+  if(err)throw err;
+  drawFrame(g,i/30,s);
+  const f=new VideoFrame(cv,{timestamp:Math.round(i*1e6/30),duration:Math.round(1e6/30)});
+  venc.encode(f,{keyFrame:i%60===0});f.close();
+  while(venc.encodeQueueSize>8){await new Promise(r=>setTimeout(r,4));}
+  if(i%6===0){if(onProgress)onProgress(i/N*.95);await new Promise(r=>setTimeout(r,0));}
+ }
+ await venc.flush();venc.close();
+ for(const [c,m] of achunks)muxer.addAudioChunk(c,m);
+ if(err)throw err;
+ muxer.finalize();
+ if(onProgress)onProgress(1);
+ return {blob:new Blob([target.buffer],{type:'video/mp4'}),mime:'video/mp4',audio:withAudio,path:'webcodecs'};
+}
+// Reads the duration back from the finished file, so a broken recording is never shared.
+function checkDuration(blob){
+ return new Promise(res=>{
+  const v=document.createElement('video');v.preload='metadata';v.muted=true;v.playsInline=true;
+  const u=URL.createObjectURL(blob);let done=false;
+  const fin=d=>{if(done)return;done=true;URL.revokeObjectURL(u);res(d);};
+  v.onloadedmetadata=()=>fin(v.duration);v.onerror=()=>fin(0);setTimeout(()=>fin(-1),8000);v.src=u;
+ });
+}
 // Records the animated summary in real time (about 27 s). Returns {blob,mime}.
 function recordVideo(s,onProgress){
  return new Promise((resolve,reject)=>{
@@ -254,7 +326,7 @@ function recordVideo(s,onProgress){
     if(t>=VDUR+.3){if(!stopped){stopped=true;mus.fadeOut(300);setTimeout(()=>{try{rec.stop();}catch{}},350);}return;}
     requestAnimationFrame(frame);
    };
-   drawFrame(g,0,s);rec.start(500);requestAnimationFrame(frame);
+   drawFrame(g,0,s);rec.start();requestAnimationFrame(frame);
   }catch(e){reject(e);}
  });
 }
@@ -273,15 +345,25 @@ function openShare(s,rootEl){rootEl=rootEl||document.body;
  const box=el('div');box.id='aviWrappedShare';
  box.style.cssText='position:absolute;inset:0;z-index:20;background:#0a0618;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:28px;text-align:center;color:#fff;direction:rtl';
  const msg=el('div','','מכין סרטון לשיתוף...');msg.style.cssText='font:800 22px system-ui';
- const sub=el('div','','הסרטון מוקלט בזמן אמת (כ-30 שניות). השאר את המסך פתוח.');sub.style.cssText='font:500 15px system-ui;opacity:.75';
+ const sub=el('div','','זה לוקח כמה שניות. השאר את המסך פתוח.');sub.style.cssText='font:500 15px system-ui;opacity:.75';
  const bar=el('div');bar.style.cssText='width:70%;height:8px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden';const fill=el('i');fill.style.cssText='display:block;height:100%;width:0;background:linear-gradient(90deg,#fc3c44,#7b2cff)';bar.append(fill);
  const mk=(label,pri)=>{const b=el('button','',label);b.style.cssText='border:0;border-radius:14px;padding:14px 26px;font:800 18px system-ui;color:#fff;background:'+(pri?'linear-gradient(90deg,#fc3c44,#7b2cff)':'rgba(255,255,255,.16)');return b;};
  const cancel=mk('ביטול',false);let dead=false;cancel.onclick=e=>{e.stopPropagation();dead=true;box.remove();};
  box.addEventListener('click',e=>e.stopPropagation());box.addEventListener('pointerdown',e=>e.stopPropagation());
  box.append(msg,sub,bar,cancel);rootEl.append(box);
- recordVideo(s,f=>{fill.style.width=Math.round(f*100)+'%';}).then(v=>{
+ const prog=f=>{fill.style.width=Math.round(f*100)+'%';};
+ const make=async()=>{
+  let v=null,why='';
+  try{v=await exportMp4(s,prog);}catch(e){why=String(e&&e.message||e);v=null;}
+  if(v){const d=await checkDuration(v.blob);if(d>=0&&d<VDUR*.8)v=null;}
+  if(!v){msg.textContent='מקליט סרטון...';sub.textContent='הסרטון מוקלט בזמן אמת (כ-30 שניות). השאר את המסך פתוח.';fill.style.width='0%';v=await recordVideo(s,prog);}
+  const d=await checkDuration(v.blob);
+  if(d>=0&&d<VDUR*.8)throw new Error('short '+d);
+  return v;
+ };
+ make().then(v=>{
   if(dead)return;lastVideo=v;
-  msg.textContent='הסרטון מוכן';sub.textContent='';bar.remove();cancel.remove();
+  msg.textContent='הסרטון מוכן';sub.textContent=v.audio===false?'הסרטון בלי מוזיקה (המכשיר לא תומך בקידוד אודיו)':'';DIAG.video=(v.path||'recorder')+' audio='+v.audio;bar.remove();cancel.remove();
   const vid=document.createElement('video');vid.src=URL.createObjectURL(v.blob);vid.muted=true;vid.loop=true;vid.autoplay=true;vid.playsInline=true;vid.setAttribute('playsinline','');vid.style.cssText='height:46vh;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.5)';vid.play().catch(()=>{});
   const sh=mk('שיתוף',true),cx=mk('סגירה',false);
   sh.onclick=async()=>{sh.disabled=true;try{const r=await shareFile(v);if(r==='download')sub.textContent='הסרטון ירד למכשיר';}catch{}sh.disabled=false;};
@@ -289,7 +371,7 @@ function openShare(s,rootEl){rootEl=rootEl||document.body;
   const row=el('div');row.style.cssText='display:flex;gap:12px';row.append(sh,cx);
   box.append(vid,row,sub);
  }).catch(()=>{
-  if(dead)return;msg.textContent='הדפדפן הזה לא תומך בהקלטת סרטון';sub.textContent='אפשר לשתף את הקישור בלבד.';bar.remove();
+  if(dead)return;msg.textContent='לא הצלחנו להכין סרטון מלא במכשיר הזה';sub.textContent='לא משתפים סרטון חתוך. אפשר לשתף את הקישור בלבד.';bar.remove();
   const b=mk('שיתוף קישור',true);b.onclick=async()=>{try{if(navigator.share)await navigator.share({text:shareText()});else if(navigator.clipboard)await navigator.clipboard.writeText(shareText());}catch{}};
   cancel.textContent='סגירה';box.append(b);
  });
@@ -467,7 +549,7 @@ function showDiag(){
  const p=window.aviAccount&&window.aviAccount.profile;
  let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
  const box=document.getElementById('listenBody');
- const t=['Wrapped v239','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
+ const t=['Wrapped v240','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err,'webcodecs: V='+(typeof VideoEncoder)+' A='+(typeof AudioEncoder)+' rec='+(typeof MediaRecorder),'last video: '+(DIAG.video||'-')].join('\n');
  let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
  d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
  d.onclick=()=>d.remove();document.body.append(d);
@@ -484,5 +566,5 @@ setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();},1000);
 document.addEventListener('click',()=>setTimeout(sweep,150),true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
 setTimeout(sweep,300);
-window.aviWrapped={drawFrame,record:recordVideo,openShare,diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
+window.aviWrapped={renderAudioTest:()=>makeMusic(true).renderOffline(VDUR),exportMp4,checkDuration,drawFrame,record:recordVideo,openShare,diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
 })();
