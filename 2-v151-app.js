@@ -1828,60 +1828,106 @@ $('cOpenYT').addEventListener('click', async () => {
 /* ---------- player open/close ---------- */
 let playerCollapseSeq = 0;
 const playerReduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-/* morph geometry: translate distance so the player converges on the mini player's spot (same path both directions) */
-const playerMiniSlide = (p) => {
-  const mini = $('mini');
-  if (mini.classList.contains('hidden')) return null;
-  const mr = mini.getBoundingClientRect(), pr = p.getBoundingClientRect();
-  if (!mr.width || !pr.width) return null;
-  return (mr.top + mr.height / 2) - (pr.top + pr.height / 2);
+/* morph geometry: FLIP so the artwork lands exactly on the mini artwork - same path both directions, Apple Music style.
+   Uniform scale only (anchored at the artwork center), so the artwork never squishes. */
+const playerMiniMorph = (p) => {
+  const mini = $('mini'), mart = $('mArt');
+  let art = $('pArt');
+  if (!mini || !mart || mini.classList.contains('hidden')) return null;
+  if (!art || !art.offsetWidth) art = $('artWrap');
+  if (!art) return null;
+  const prevT = p.style.transform, prevTr = p.style.transition;
+  p.style.transition = 'none'; p.style.transform = 'none';
+  const pr = p.getBoundingClientRect(), ar = art.getBoundingClientRect(), mr = mart.getBoundingClientRect();
+  const bg = getComputedStyle(p).backgroundColor, arad = getComputedStyle(art).borderRadius,
+    mrad = getComputedStyle(mini).borderRadius, marad = parseFloat(getComputedStyle(mart).borderRadius) || 7;
+  p.style.transform = prevT; p.style.transition = prevTr;
+  if (!ar.width || !mr.width || !pr.width) return null;
+  const s = mr.width / ar.width;
+  return {
+    s, bg, arad, mrad, marad,
+    ox: (ar.left + ar.width / 2 - pr.left) + 'px',
+    oy: (ar.top + ar.height / 2 - pr.top) + 'px',
+    dx: (mr.left + mr.width / 2) - (ar.left + ar.width / 2),
+    dy: (mr.top + mr.height / 2) - (ar.top + ar.height / 2)
+  };
 };
 const openPlayer = () => {
-  playerCollapseSeq++;
-  const p = $('player');
+  const seq = ++playerCollapseSeq;
+  const p = $('player'), mini = $('mini');
   p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = ''; p.style.transformOrigin = '';
   p.classList.remove('hidden');
   if (innerWidth < 820 && !playerReduceMotion()) {
-    const start = playerMiniSlide(p);
-    if (start !== null) {
+    const g = playerMiniMorph(p);
+    if (g) {
+      const D = 260, ease = 'cubic-bezier(.32,.72,.2,1)';
       p.style.transition = 'none';
-      const anim = p.animate([
-        { transform: 'translateY(' + start + 'px)', opacity: 0, borderRadius: '24px' },
-        { transform: 'translateY(' + (start * .35) + 'px)', opacity: .92, borderRadius: '14px', offset: .55 },
-        { transform: 'none', opacity: 1, borderRadius: '0' }
-      ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
-      const done = () => { p.style.transition = ''; };
-      anim.onfinish = done; anim.oncancel = done;
+      p.style.transformOrigin = g.ox + ' ' + g.oy;
+      const anims = [];
+      /* player starts as a mini-art-sized card exactly over the mini artwork and grows from there - no blank frame, no jump */
+      anims.push(p.animate([
+        { transform: 'translate(' + g.dx + 'px, ' + g.dy + 'px) scale(' + g.s + ')', borderRadius: g.mrad, backgroundColor: 'rgba(0,0,0,0)' },
+        { transform: 'translate(0px, 0px) scale(1)', borderRadius: '0px', backgroundColor: g.bg }
+      ], { duration: D, easing: ease, fill: 'forwards' }));
+      p.querySelectorAll('.pinner > :not(#artWrap), #pBg').forEach(el => {
+        el.style.opacity = '0';
+        anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D * .45, delay: D * .55, easing: 'ease-out', fill: 'forwards' }));
+      });
+      const pa = $('pArt');
+      if (pa) anims.push(pa.animate([{ borderRadius: (g.marad / g.s) + 'px' }, { borderRadius: g.arad }], { duration: D, easing: ease, fill: 'forwards' }));
+      if (mini) anims.push(mini.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D * .4, easing: 'ease-out', fill: 'forwards' }));
+      const done = () => {
+        if (seq !== playerCollapseSeq) { anims.forEach(a => a.cancel()); return; }
+        anims.forEach(a => a.cancel());
+        p.style.transition = ''; p.style.transform = ''; p.style.transformOrigin = '';
+        p.querySelectorAll('.pinner > *, #pBg').forEach(el => { el.style.opacity = ''; });
+        if (mini) mini.style.opacity = '';
+      };
+      anims[0].onfinish = done;
+      setTimeout(done, D + 160);
+      return;
     }
   }
 };
 const closePlayer = () => { $('player').classList.add('hidden'); };
-/* swipe down to close: the player follows the finger, then slides into the mini player's spot while fading out - no scaling, so the artwork never squishes or blanks (approved 5.12, report a2c812e1) */
+/* swipe down to close: the player follows the finger, then the artwork shrinks into the mini artwork spot while the chrome fades and the mini cross-fades in (approved 5.12, report a2c812e1; Apple Music behavior per Avraham 5.12 22:43) */
 const collapsePlayer = () => {
-  const p = $('player');
+  const p = $('player'), mini = $('mini');
   if (p.classList.contains('hidden')) return;
   if (innerWidth >= 820 || playerReduceMotion()) { closePlayer(); return; }
-  const target = playerMiniSlide(p);
-  if (target === null) { closePlayer(); return; }
+  const g = playerMiniMorph(p);
+  if (!g) { closePlayer(); return; }
   const seq = ++playerCollapseSeq;
   let by = 0;
   const cs = getComputedStyle(p).transform;
   if (cs && cs !== 'none') { const mm = cs.match(/matrix\(([^)]+)\)/); if (mm) by = Number(mm[1].split(',')[5]) || 0; }
+  const D = 240, ease = 'cubic-bezier(.32,.72,.2,1)';
   p.style.pointerEvents = 'none';
   p.style.transition = 'none';
-  const anim = p.animate([
-    { transform: 'translateY(' + by + 'px)', opacity: 1, borderRadius: '0' },
-    { transform: 'translateY(' + (by + (target - by) * .6) + 'px)', opacity: .8, borderRadius: '18px', offset: .55 },
-    { transform: 'translateY(' + target + 'px)', opacity: 0, borderRadius: '24px' }
-  ], { duration: 200, easing: 'cubic-bezier(.4,.5,.2,1)', fill: 'forwards' });
+  p.style.transformOrigin = g.ox + ' ' + g.oy;
+  mini.classList.remove('hidden');
+  mini.style.opacity = '0';
+  const anims = [];
+  anims.push(p.animate([
+    { transform: 'translateY(' + by + 'px) scale(1)', borderRadius: '0px', backgroundColor: g.bg },
+    { transform: 'translate(' + g.dx + 'px, ' + g.dy + 'px) scale(' + g.s + ')', borderRadius: g.mrad, backgroundColor: 'rgba(0,0,0,0)' }
+  ], { duration: D, easing: ease, fill: 'forwards' }));
+  p.querySelectorAll('.pinner > :not(#artWrap), #pBg').forEach(el => {
+    anims.push(el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D * .45, easing: 'ease-out', fill: 'forwards' }));
+  });
+  const pa = $('pArt');
+  if (pa) anims.push(pa.animate([{ borderRadius: g.arad }, { borderRadius: (g.marad / g.s) + 'px' }], { duration: D, easing: ease, fill: 'forwards' }));
+  anims.push(mini.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D * .55, delay: D * .45, easing: 'ease-out', fill: 'forwards' }));
   const done = () => {
-    if (seq !== playerCollapseSeq) { anim.cancel(); return; }
+    if (seq !== playerCollapseSeq) { anims.forEach(a => a.cancel()); return; }
     p.classList.add('hidden');
-    anim.cancel();
-    p.style.transition = ''; p.style.transform = ''; p.style.opacity = ''; p.style.pointerEvents = '';
+    anims.forEach(a => a.cancel());
+    p.style.transition = ''; p.style.transform = ''; p.style.transformOrigin = ''; p.style.pointerEvents = '';
+    p.querySelectorAll('.pinner > *, #pBg').forEach(el => { el.style.opacity = ''; });
+    mini.style.opacity = '';
   };
-  anim.onfinish = done;
-  setTimeout(done, 320);
+  anims[0].onfinish = done;
+  setTimeout(done, D + 140);
 };
 $('pDown').addEventListener('click', () => collapsePlayer());
 (function playerDrag() {
