@@ -174,6 +174,48 @@ function ring(frac){
 }
 const ease=t=>1-Math.pow(1-Math.min(1,Math.max(0,t)),3);
 function blobs(colors){const w=el('div','aw-blobs');colors.forEach((c,i)=>{const b=el('i');b.style.cssText='background:'+c+';width:'+(220+i*60)+'px;height:'+(220+i*60)+'px;left:'+(i*35-10)+'%;top:'+(10+i*28)+'%;animation-delay:'+(-i*2.5)+'s';w.append(b);});return w;}
+// Share card: a 1080x1920 image drawn on a canvas (text only, no cross-origin images), plus the native share sheet.
+const SHARE_URL='https://avrahamyona.github.io/nagan-tzaf/';
+const SHARE_LABEL='Avi Music';
+function drawShare(s){
+ const W=1080,H=1920,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+ const bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#2a0a1e');bg.addColorStop(.5,'#3a0f4f');bg.addColorStop(1,'#0d0f2e');g.fillStyle=bg;g.fillRect(0,0,W,H);
+ const blob=(x,y,r,col)=>{const rg=g.createRadialGradient(x,y,0,x,y,r);rg.addColorStop(0,col);rg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=rg;g.fillRect(0,0,W,H);};
+ blob(120,260,620,'rgba(252,60,68,.55)');blob(980,1100,640,'rgba(123,44,255,.5)');blob(300,1750,560,'rgba(255,138,0,.28)');
+ g.direction='rtl';g.textAlign='center';g.fillStyle='#fff';
+ const F='system-ui,-apple-system,"Segoe UI",Arial,sans-serif';
+ const fit=(t,max,size,w)=>{let z=size;g.font='900 '+z+'px '+F;while(g.measureText(t).width>max&&z>26){z-=2;g.font=w+' '+z+'px '+F;}return t;};
+ const txt=(t,y,size,col,w)=>{w=w||'800';g.fillStyle=col||'#fff';g.font=w+' '+size+'px '+F;fit(t,W-160,size,w);g.fillText(t,W/2,y);};
+ const year=new Date().getFullYear();
+ txt('AVI WRAPPED',170,44,'rgba(255,255,255,.75)','800');
+ txt(String(year),330,170,'#fff','900');
+ const mins=s.minutes;const big=mins>=10?fmt(mins):fmtMin(mins);
+ txt(mins>=1?big:fmt(s.seconds),560,200,'#ff5a62','900');
+ txt(mins>=1?'דקות האזנה':'שניות האזנה',650,56,'#fff','800');
+ const a=s.topArtists[0];
+ if(a){txt('האמן המוביל שלי',800,40,'rgba(255,255,255,.7)','700');txt(a.name,880,92,'#fff','900');}
+ const t=s.topSongs[0];
+ if(t){txt('השיר המוביל שלי',1010,40,'rgba(255,255,255,.7)','700');txt(t.title,1085,72,'#fff','900');}
+ txt('חמשת הגדולים',1215,40,'rgba(255,255,255,.7)','700');
+ s.topSongs.slice(0,5).forEach((x,i)=>txt((i+1)+'. '+x.title,1285+i*70,48,'#fff','700'));
+ txt(SHARE_LABEL,1740,56,'#fff','900');
+ g.fillStyle='rgba(255,255,255,.14)';const w=760,x0=(W-w)/2;g.beginPath();(g.roundRect?g.roundRect(x0,1775,w,84,42):g.rect(x0,1775,w,84));g.fill();
+ g.direction='ltr';txt(SHARE_URL.replace(/^https?:\/\//,'').replace(/\/$/,''),1832,38,'#fff','700');
+ return c;
+}
+async function shareSummary(s,btn){
+ const old=btn&&btn.textContent;if(btn){btn.disabled=true;btn.textContent='מכין...';}
+ try{
+  const c=drawShare(s);
+  const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+  const file=blob&&new File([blob],'avi-wrapped-'+new Date().getFullYear()+'.png',{type:'image/png'});
+  const text='הסיכום שלי ב-'+SHARE_LABEL+' '+new Date().getFullYear()+'\n'+SHARE_URL;
+  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text,url:SHARE_URL});}
+  else if(navigator.share){await navigator.share({text,url:SHARE_URL});}
+  else if(blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='avi-wrapped.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
+ }catch(e){/* user cancelled the share sheet */}
+ if(btn){btn.disabled=false;btn.textContent=old;}
+}
 function buildScenes(s){
  const year=new Date().getFullYear(),scenes=[];
  if(!(s.seconds>0||s.plays>0)||!s.topSongs.length){
@@ -238,7 +280,7 @@ function buildScenes(s){
   if(s.best)lines.push('היום הכי חזק: '+dayLabel(s.best.day)+' · '+fmtSec(s.best.seconds));
   lines.push(s.plays>0?fmt(s.plays)+' האזנות בסך הכול':'עוד בלי האזנה מלאה (30 שניות ומעלה)');
   const dim=el('div','aw-dim',lines.join('\n'));dim.style.cssText='position:relative;white-space:pre-line;animation:awUp .7s .9s both;line-height:1.6';
-  const act=el('div','aw-actions');const again=el('button','sec','לראות שוב'),close=el('button','pri','סגירה');again.dataset.act='again';close.dataset.act='close';act.append(again,close);
+  const act=el('div','aw-actions');const again=el('button','sec','לראות שוב'),close=el('button','pri','סגירה');again.dataset.act='again';close.dataset.act='close';const shr=el('button','pri','שיתוף');shr.dataset.act='share';shr.onclick=e=>{e.stopPropagation();shareSummary(s,shr);};act.append(shr,again,close);
   sc.append(k,big,dim,act);scenes.push({dur:Infinity,node:sc,final:true});
  }
  return scenes;
@@ -363,5 +405,5 @@ setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();if(!probed&&!probing
 document.addEventListener('click',()=>setTimeout(sweep,150),true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
 setTimeout(sweep,300);
-window.aviWrapped={diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
+window.aviWrapped={drawShare,share:shareSummary,diag:showDiag,probe,isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
 })();
