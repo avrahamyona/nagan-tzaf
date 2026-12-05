@@ -1,10 +1,20 @@
-// Avi Wrapped (v233, owner-only test): year summary in the style of Apple Music Replay.
+// Avi Wrapped (v235, owner-only test): year summary in the style of Apple Music Replay.
 // Visible only when the server says the signed-in account is the owner (profile.admin).
 (function(){
 'use strict';
 if(window.__aviWrapped)return;window.__aviWrapped=true;
 const SYNC_KEY='avi_wrapped_sync_v1';
-const isOwner=()=>!!(window.aviAccount&&window.aviAccount.profile&&window.aviAccount.profile.admin===true);
+const OWNER_KEY='avi_wrapped_owner_v1';
+// The server flag (profile.admin) is the truth. The saved login shows the app before the server answers and has no flag,
+// so a past server confirmation for the same email is remembered. Data routes stay owner-only on the server.
+const isOwner=()=>{
+ const p=window.aviAccount&&window.aviAccount.profile;if(!p)return false;
+ try{
+  if(p.admin===true){localStorage.setItem(OWNER_KEY,String(p.email||'').toLowerCase());return true;}
+  if(p.admin===false){localStorage.removeItem(OWNER_KEY);return false;}
+  return !!p.email&&localStorage.getItem(OWNER_KEY)===String(p.email).toLowerCase();
+ }catch{return p.admin===true;}
+};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const fmt=n=>Math.round(n).toLocaleString('he-IL');
 const fmtMin=m=>m>=10?fmt(m):(Math.round(m*10)/10).toLocaleString('he-IL');
@@ -288,10 +298,12 @@ function buildEntry(){
  const eq=el('div','awe-eq');for(let i=0;i<4;i++)eq.append(el('i'));
  b.append(a,c,t,eq);b.onclick=openStory;return b;
 }
+// The home card stays on screen (never hidden by a 'seen' flag) through 10 December 2026, local time.
+const cardLive=()=>new Date()<new Date(2026,11,11);
 function addEntry(){
  const box=document.getElementById('listenBody');if(!box)return;
  const ex=document.getElementById('aviWrappedEntry');
- if(!isOwner()){if(ex)ex.remove();return;}
+ if(!isOwner()||!cardLive()){if(ex)ex.remove();return;}
  if(ex){if(box.firstChild!==ex||ex.parentNode!==box)box.prepend(ex);return;}
  box.prepend(buildEntry());
 }
@@ -300,6 +312,19 @@ if(prevListen)renderListen=async function(){const r=await prevListen.apply(this,
 document.addEventListener('avi-account-ready',()=>setTimeout(addEntry,150));
 const lb=document.getElementById('listenBody');
 if(lb)new MutationObserver(()=>{if(isOwner()&&!document.getElementById('aviWrappedEntry'))addEntry();}).observe(lb,{childList:true});
-setTimeout(addEntry,1500);setTimeout(addEntry,4000);
-window.aviWrapped={open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
+// The profile can turn into the owner profile after the first events (cached login, then server answer), so keep checking.
+function addProfileRow(){
+ const links=document.getElementById('aviProfileLinks'),ex=document.getElementById('aviWrappedRow');
+ if(!links||!isOwner()){if(ex&&!isOwner())ex.remove();return;}
+ if(ex)return;
+ const b=el('button','profile-row','Avi Wrapped · הסיכום שלך');b.id='aviWrappedRow';b.type='button';b.onclick=()=>{openStory();};
+ links.append(b);
+}
+let ticks=0;
+function sweep(){addEntry();addProfileRow();}
+setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();},1000);
+document.addEventListener('click',()=>setTimeout(sweep,150),true);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
+setTimeout(sweep,300);
+window.aviWrapped={isOwner,sweep,open:openStory,sync:syncNow,compute,mergeDays,buildScenes};
 })();
