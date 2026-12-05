@@ -8,22 +8,26 @@ const OWNER_KEY='avi_wrapped_owner_v1';
 // The server flag (profile.admin) is the truth. The saved login shows the app before the server answers and has no flag,
 // so a past server confirmation for the same email is remembered. Data routes stay owner-only on the server.
 const DIAG={probe:'-',err:'-',status:'-'};
-let probed=false;
+let probed=false,probing=false,probeFails=0;
+const OWNER_EMAIL='avrahamyona10@gmail.com';
 const isOwner=()=>{
  if(probed)return true;
  const p=window.aviAccount&&window.aviAccount.profile;if(!p)return false;
  try{
   if(p.admin===true){localStorage.setItem(OWNER_KEY,String(p.email||'').toLowerCase());return true;}
   if(p.admin===false){localStorage.removeItem(OWNER_KEY);return false;}
-  return !!p.email&&localStorage.getItem(OWNER_KEY)===String(p.email).toLowerCase();
+  const em=String(p.email||'').toLowerCase();
+  return !!em&&(em===OWNER_EMAIL||localStorage.getItem(OWNER_KEY)===em);
  }catch{return p.admin===true;}
 };
 async function probe(){
+ if(probing)return;probing=true;
  try{const a=window.aviAccount;if(!a||!a.api){DIAG.probe='no-account';return;}
-  const d=await a.api('/g/session');DIAG.status='ok';
+  const d=await a.api('/g/session',{timeoutMs:40000});DIAG.status='ok';
   if(d&&d.profile&&d.profile.admin===true){probed=true;DIAG.probe='admin';try{localStorage.setItem(OWNER_KEY,String(d.profile.email||'').toLowerCase());}catch{}sweep();}
   else DIAG.probe='not-admin('+(d&&d.profile?String(d.profile.admin):'noprofile')+')';
- }catch(e){DIAG.status='err '+(e&&e.status||'')+' '+(e&&e.message||e);}
+ }catch(e){probeFails++;DIAG.status='err#'+probeFails+' '+(e&&e.status||'')+' '+(e&&e.message||e);}
+ finally{probing=false;}
 }
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const fmt=n=>Math.round(n).toLocaleString('he-IL');
@@ -342,7 +346,7 @@ function showDiag(){
  const p=window.aviAccount&&window.aviAccount.profile;
  let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
  const box=document.getElementById('listenBody');
- const t=['Wrapped v236','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
+ const t=['Wrapped v237','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err].join('\n');
  let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
  d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
  d.onclick=()=>d.remove();document.body.append(d);
@@ -355,7 +359,7 @@ window.addEventListener('error',e=>{DIAG.err=String(e.message||'').slice(0,120);
 })();
 let ticks=0;
 function sweep(){addEntry();addProfileRow();addFloat();}
-setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();if(!probed&&(ticks%10===3||ticks===2))probe();},1000);
+setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();if(!probed&&!probing&&(ticks===2||ticks%(probeFails>3?60:20)===3))probe();},1000);
 document.addEventListener('click',()=>setTimeout(sweep,150),true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweep();});
 setTimeout(sweep,300);
