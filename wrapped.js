@@ -530,6 +530,24 @@ const lb=document.getElementById('listenBody');
 if(lb)new MutationObserver(()=>{if(isOwner()&&!document.getElementById('aviWrappedEntry'))addEntry();}).observe(lb,{childList:true});
 // The profile can turn into the owner profile after the first events (cached login, then server answer), so keep checking.
 function addProfileRow(){const ex=document.getElementById('aviWrappedRow');if(ex)ex.remove();}
+// v242: no floating pill (it covered the player). The only entry point is the home card.
+function addFloat(){const ex=document.getElementById('aviWrappedFloat');if(ex)ex.remove();}
+function showDiag(){
+ if(!isDev())return;
+ const p=window.aviAccount&&window.aviAccount.profile;
+ let ok='-';try{ok=localStorage.getItem(OWNER_KEY)||'-';}catch{}
+ const box=document.getElementById('listenBody');
+ const t=['Wrapped v243','profile: '+(p?('admin='+p.admin+' email='+(p.email?'yes':'no')):'none'),'owner key: '+(ok==='-'?'-':'set'),'isOwner: '+isOwner(),'probe: '+DIAG.probe,'/g/session: '+DIAG.status,'listenBody: '+(box?box.children.length+' children, entry '+!!document.getElementById('aviWrappedEntry'):'missing'),'err: '+DIAG.err,'webcodecs: V='+(typeof VideoEncoder)+' A='+(typeof AudioEncoder)+' rec='+(typeof MediaRecorder),'last video: '+(DIAG.video||'-')].join('\n');
+ let d=document.getElementById('aviWrappedDiag');if(d)d.remove();
+ d=el('pre','',t);d.id='aviWrappedDiag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:90px;z-index:9500;background:#000;color:#0f0;padding:12px;border-radius:10px;font:12px/1.5 monospace;white-space:pre-wrap;direction:ltr;text-align:left';
+ d.onclick=()=>d.remove();document.body.append(d);
+}
+window.addEventListener('error',e=>{DIAG.err=String(e.message||'').slice(0,120);});
+(function(){let tm=0;const chip=()=>document.getElementById('verChip');
+ document.addEventListener('touchstart',e=>{if(e.target.closest&&e.target.closest('#verChip,#engineBadge')){tm=setTimeout(showDiag,800);}},{passive:true,capture:true});
+ const c=()=>clearTimeout(tm);document.addEventListener('touchend',c,true);document.addEventListener('touchmove',c,true);
+ document.addEventListener('mousedown',e=>{if(e.target.closest&&e.target.closest('#verChip,#engineBadge'))tm=setTimeout(showDiag,800);},true);document.addEventListener('mouseup',c,true);
+})();
 let ticks=0;
 function sweep(){addEntry();addProfileRow();addFloat();}
 setInterval(()=>{ticks++;if(ticks<120||ticks%15===0)sweep();},1000);
