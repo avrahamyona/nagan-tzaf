@@ -1,4 +1,4 @@
-// Avi Wrapped (v232, owner-only test): year summary in the style of Apple Music Replay.
+// Avi Wrapped (v233, owner-only test): year summary in the style of Apple Music Replay.
 // Visible only when the server says the signed-in account is the owner (profile.admin).
 (function(){
 'use strict';
@@ -7,6 +7,8 @@ const SYNC_KEY='avi_wrapped_sync_v1';
 const isOwner=()=>!!(window.aviAccount&&window.aviAccount.profile&&window.aviAccount.profile.admin===true);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const fmt=n=>Math.round(n).toLocaleString('he-IL');
+const fmtMin=m=>m>=10?fmt(m):(Math.round(m*10)/10).toLocaleString('he-IL');
+const fmtSec=x=>x>=60?fmtMin(x/60)+' דקות':fmt(x)+' שניות';
 const localDays=()=>(typeof listeningStats!=='undefined'&&listeningStats&&listeningStats.days)||{};
 const sig=d=>{let s=0,p=0;for(const x of Object.values((d&&d.songs)||{})){s+=x.seconds||0;p+=x.plays||0;}return Math.round(s)+':'+p;};
 
@@ -150,7 +152,7 @@ const ease=t=>1-Math.pow(1-Math.min(1,Math.max(0,t)),3);
 function blobs(colors){const w=el('div','aw-blobs');colors.forEach((c,i)=>{const b=el('i');b.style.cssText='background:'+c+';width:'+(220+i*60)+'px;height:'+(220+i*60)+'px;left:'+(i*35-10)+'%;top:'+(10+i*28)+'%;animation-delay:'+(-i*2.5)+'s';w.append(b);});return w;}
 function buildScenes(s){
  const year=new Date().getFullYear(),scenes=[];
- if(!s.seconds||s.seconds<60||!s.topSongs.length){
+ if(!(s.seconds>0||s.plays>0)||!s.topSongs.length){
   const sc=el('div','aw-scene');sc.append(el('div','aw-kicker','Avi Wrapped'),el('div','aw-line','עוד אין מספיק האזנות לסיכום'),el('div','aw-dim','המדידה שומרת כל יום שאתה מאזין. נגן שירים והסיכום יתמלא.'));
   scenes.push({dur:Infinity,node:sc,final:true});return scenes;
  }
@@ -167,13 +169,13 @@ function buildScenes(s){
  }
  { // minutes
   const sc=el('div','aw-scene');const rg=ring(0);const wrap=el('div','aw-ring');const num=el('div','aw-big','0');wrap.append(rg.svg,num);
-  const goal=Math.max(1000,Math.ceil(s.minutes/1000)*1000);const nl=fmt(s.minutes).length;num.style.fontSize=nl<=3?'min(17vw,70px)':nl<=5?'min(12vw,50px)':'min(10vw,42px)';
+  const goal=Math.max(1000,Math.ceil(s.minutes/1000)*1000);const nl=fmtMin(s.minutes).length;num.style.fontSize=nl<=3?'min(17vw,70px)':nl<=5?'min(12vw,50px)':'min(10vw,42px)';
   sc.append(el('div','aw-kicker','זמן האזנה'),wrap,el('div','aw-line','דקות של מוזיקה'));
   const chips=el('div','aw-chips');
-  const items=[(s.minutes/60>=10?fmt(s.minutes/60):(Math.round(s.minutes/6)/10).toLocaleString('he-IL'))+' שעות',fmt(s.distinct)+' שירים שונים',fmt(s.activeDays)+' ימי האזנה'];
+  const items=[(s.minutes>=60?(s.minutes/60>=10?fmt(s.minutes/60):(Math.round(s.minutes/6)/10).toLocaleString('he-IL'))+' שעות':fmt(s.seconds)+' שניות'),fmt(s.distinct)+' שירים שונים',fmt(s.activeDays)+' ימי האזנה'];
   items.forEach((t,i)=>{const c=el('div','aw-chip',t);c.style.animationDelay=(1.6+i*.25)+'s';chips.append(c);});
   sc.append(chips);
-  scenes.push({dur:6500,node:sc,tick(t){const p=ease(t/2400);num.textContent=fmt(s.minutes*p);rg.set(p*Math.min(1,s.minutes/goal));}});
+  scenes.push({dur:6500,node:sc,tick(t){const p=ease(t/2400);num.textContent=fmtMin(s.minutes*p);rg.set(p*Math.max(.04,Math.min(1,s.minutes/goal)));}});
  }
  const a=s.topArtists[0];
  if(a){
@@ -181,26 +183,26 @@ function buildScenes(s){
   const por=el('div','aw-portrait');por.append(el('div','r'),el('div','r r2'));
   const p=el('div','p');p.append(el('span','',(a.name.trim()[0]||'♪')));por.append(p);
   if(typeof artistPortrait==='function')artistPortrait(a.name,a.ch||'').then(u=>{if(!u)return;const im=el('img');im.alt=a.name;im.onload=()=>{p.replaceChildren(im);};im.src=u;}).catch(()=>{});
-  const mins=el('div','aw-dim','0 דקות · '+fmt(a.plays)+' האזנות');
+  const mins=el('div','aw-dim','');
   sc.append(el('div','aw-kicker','האמן שלך'),por,el('div','aw-name',a.name),mins);
-  scenes.push({dur:6500,node:sc,tick(t){const q=ease((t-600)/2000);mins.textContent=fmt(a.seconds/60*q)+' דקות · '+fmt(a.plays)+' האזנות';}});
+  scenes.push({dur:6500,node:sc,tick(t){const q=ease((t-600)/2000);mins.textContent=(a.seconds>=60?fmtMin(a.seconds/60*q)+' דקות':fmt(a.seconds*q)+' שניות')+(a.plays?' · '+fmt(a.plays)+' האזנות':'');}});
  }
  const top=s.topSongs[0];
  if(top){
   const sc=el('div','aw-scene');const cv=el('div','aw-cover');const im=el('img');im.alt='';im.src=cover(top.id);cv.append(im);
-  const cnt=el('div','aw-dim','0 האזנות');
+  const cnt=el('div','aw-dim','');
   sc.append(el('div','aw-kicker','השיר שלך'),cv,el('div','aw-songname',top.title),el('div','aw-dim',top.artist||''),cnt);
-  scenes.push({dur:6500,node:sc,tick(t){const q=ease((t-700)/1800);cnt.textContent=fmt(top.plays*q)+' האזנות';}});
+  scenes.push({dur:6500,node:sc,tick(t){const q=ease((t-700)/1800);cnt.textContent=top.plays>0?fmt(top.plays*q)+' האזנות':fmtSec(top.seconds*q);}});
  }
- if(s.topSongs.length>1){
+ if(s.topSongs.length>=1){
   const sc=el('div','aw-scene');sc.append(el('div','aw-kicker','הטופ שלך'),el('div','aw-line','5 השירים הכי מושמעים'));
-  const list=el('div','aw-list');const five=s.topSongs.slice(0,5),max=Math.max(1,five[0].plays);
+  const list=el('div','aw-list');const five=s.topSongs.slice(0,5),useP=five.some(t=>t.plays>0),val=t=>useP?t.plays:t.seconds,max=Math.max(1,...five.map(val));
   five.forEach((t,i)=>{
    const row=el('div','aw-row');row.style.animationDelay=(.4+i*.22)+'s';
    const im=el('img');im.alt='';im.src=cover(t.id);
    const meta=el('div','aw-meta');meta.append(el('b','',t.title),el('span','',t.artist||''));
-   const tr=el('div','aw-track'),fill=el('i');fill.style.width=Math.max(8,Math.round(t.plays/max*100))+'%';fill.style.animationDelay=(.8+i*.22)+'s';tr.append(fill);meta.append(tr);
-   row.append(el('div','aw-rank',String(i+1)),im,meta,el('div','aw-plays',fmt(t.plays)+'×'));list.append(row);
+   const tr=el('div','aw-track'),fill=el('i');fill.style.width=Math.max(8,Math.round(val(t)/max*100))+'%';fill.style.animationDelay=(.8+i*.22)+'s';tr.append(fill);meta.append(tr);
+   row.append(el('div','aw-rank',String(i+1)),im,meta,el('div','aw-plays',useP?fmt(t.plays)+'×':fmt(t.seconds)+'ש׳'));list.append(row);
   });
   sc.append(list);scenes.push({dur:7500,node:sc});
  }
@@ -209,8 +211,8 @@ function buildScenes(s){
   const k=el('div','aw-kicker','Avi Music');k.style.position='relative';
   const big=el('div','aw-line','זה היה הסיכום שלך');big.style.cssText='position:relative;font-size:34px;font-weight:900;animation:awYear 1s .2s both';
   const lines=[];
-  if(s.best)lines.push('היום הכי חזק: '+dayLabel(s.best.day)+' · '+fmt(s.best.seconds/60)+' דקות');
-  lines.push(fmt(s.plays)+' האזנות בסך הכול');
+  if(s.best)lines.push('היום הכי חזק: '+dayLabel(s.best.day)+' · '+fmtSec(s.best.seconds));
+  lines.push(s.plays>0?fmt(s.plays)+' האזנות בסך הכול':'עוד בלי האזנה מלאה (30 שניות ומעלה)');
   const dim=el('div','aw-dim',lines.join('\n'));dim.style.cssText='position:relative;white-space:pre-line;animation:awUp .7s .9s both;line-height:1.6';
   const act=el('div','aw-actions');const again=el('button','sec','לראות שוב'),close=el('button','pri','סגירה');again.dataset.act='again';close.dataset.act='close';act.append(again,close);
   sc.append(k,big,dim,act);scenes.push({dur:Infinity,node:sc,final:true});
